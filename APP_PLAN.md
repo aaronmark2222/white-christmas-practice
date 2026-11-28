@@ -1,6 +1,6 @@
 # White Christmas Practice — App Plan (master document)
 
-_Last reconciled: **2026-11-28** (first build) · cache markers `app.js?v=20261128-5`, `styles.css?v=20261128-5`, `als.js?v=20261128-5`, `sw.js` (cache `wc-app-shell-v1`) · repo `main` = `gh-pages` · Supabase migrations `20261128114712_white_christmas_practice_init`, `20261128114736_white_christmas_practice_analytics`, `20261128114746_white_christmas_practice_open_access` · Edge Function `wc-audio` **v1** (verify_jwt off; deployed source = repo) · control surface **WhiteChristmasSync 1.0** (not yet installed) · based on Caroline Practice commit `904582e`._
+_Last reconciled: **2026-11-28** (first build) · cache markers `app.js?v=20261128-5`, `styles.css?v=20261128-5`, `als.js?v=20261128-5`, `sw.js` (cache `wc-app-shell-v1`) · repo `main` = `gh-pages` · Supabase migrations `20261128114712_white_christmas_practice_init`, `20261128114736_white_christmas_practice_analytics`, `20261128114746_white_christmas_practice_open_access` · Edge Function `wc-audio` **v1** (verify_jwt off; deployed source = repo) · control surface **WhiteChristmasSync 1.0** (installed 28 Nov; files = repo, compared byte for byte) · based on Caroline Practice commit `904582e`._
 
 The single source of truth for resuming work on **White Christmas Practice**. Read sections 0–4 before changing anything. Live code and databases win over this file; this file wins over memory.
 
@@ -111,7 +111,7 @@ Issues seen: White Christmas has **no Intro Que clip inside its range** (3300–
 
 ## 10. Known issues / not yet checked
 
-- WhiteChristmasSync not installed yet; no audio exported yet.
+- WhiteChristmasSync installed 28 Nov (copied into Remote Scripts with CarolineSync's certificate renamed); Aaron still to restart Live and pick the slot; no audio exported yet.
 - Anyone with the link can play and download the audio (by design: no sign-in).
 
 ## 11. Decision log
