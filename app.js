@@ -5,7 +5,7 @@
 // plays and the others follow. The admin (Aaron) has an Ableton Sync page that reads the
 // .als (songs from locators, +LYRICS tracks, SECTIONS) and uploads the exported audio to R2.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.52.0';
-import { parseAlsFile } from './als.js?v=20261128-7';
+import { parseAlsFile } from './als.js?v=20261128-8';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -31,7 +31,7 @@ function toast(msg, ms = 3200) {
 }
 
 // Running order for 1 December 2026 (Aaron, 28 Nov). `slug` links an item to a song in the set;
-// items without one (a cappella, guitar solo) have no backing track and are listed but can't be played.
+// items without one (a cappella, guitar solo) have no audio in the app: listed, not playable.
 // `title` overrides the set's name where the show calls the song something else.
 const SHOW = [
   { slug: 'snow-is-falling', who: 'Sherwin Maben' },
@@ -42,9 +42,9 @@ const SHOW = [
   { slug: 'marys-boy-child', title: 'Long Time Ago (Mary’s Boy Child)', who: 'Sherwin Maben' },
   { slug: 'oh-holy-night', who: 'Carl Joy' },
   { slug: 'silent-night', who: 'Beulah Newton' },
-  { slug: null, title: 'Balmatta Acapella', who: 'a cappella · no backing track' },
+  { slug: null, title: 'Balmatta Acapella', who: 'a cappella · no audio' },
   { slug: 'mary-did-you-know', who: 'Beulah Newton' },
-  { slug: null, title: 'Guitar Solo', who: 'no backing track' },
+  { slug: null, title: 'Guitar Solo', who: 'no audio' },
   { slug: 'helu-dootha-sainya', who: 'Sydney Sanjeevana' },
   { slug: 'feliz-navidad', who: 'Carl Joy & Beulah Newton' },
   { slug: 'phoolon-se-pyaara', who: 'Adolf Jayathilak' },
@@ -78,7 +78,10 @@ async function boot() {
   // Performers never sign in (Aaron, 28 Nov 2026): the app opens straight into Practice.
   // Only the admin signs in (account menu › Admin sign in) to reach Ableton Sync.
   if (data?.session) await enter(data.session.user);
-  else await enterGuest();
+  else {
+    if (lget('wc-device-role', '') === 'admin' && navigator.onLine) { lset('wc-device-role', ''); if ($('#welcome').hidden) showWelcome(); }
+    await enterGuest();
+  }
   db.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' && state.user && !state.user.guest) location.reload(); });
 }
 
@@ -87,7 +90,9 @@ const GUEST = { user_id: null, name: 'Performer', role: 'performer' };
 // ---- welcome: the first time a device opens the app (or after its site data is cleared) it asks,
 // politely, who is practising and as what. Musician -> Chords track first, Singer/Other -> Lyrics.
 // The answer stays on the device (localStorage) and names it everywhere; "Edit name" changes it.
-const ROLE_TRACK = { musician: 'chords', singer: 'lyrics', other: 'lyrics' };
+// "Admin" (Aaron, 28 Nov) asks for the admin email and password on the same card; it is how
+// Aaron signs in on any device (Read set and Export stay on his MacBook, where Live runs).
+const ROLE_TRACK = { musician: 'chords', singer: 'lyrics', admin: 'lyrics', other: 'lyrics' };
 const deviceRole = () => lget('wc-device-role', '') || 'other';
 const deviceName = () => lget('wc-device-name', '');
 function showWelcome(edit = false) {
@@ -97,9 +102,10 @@ function showWelcome(edit = false) {
   $('#wel-name').value = deviceName();
   w.dataset.role = lget('wc-device-role', '');
   $$('.wel-role', w).forEach((b) => b.setAttribute('aria-checked', String(b.dataset.role === w.dataset.role)));
+  welAdminFields();
   $('#wel-title').textContent = edit ? 'Your name on this device' : 'Welcome to White Christmas 2K26';
   $('#wel-sub').textContent = edit ? 'Change your name or how you practise. Musicians see the chords first, singers the lyrics.'
-    : 'Your practice space for the 1 December show — every song, with lyrics, chords and the backing tracks. Before we begin, may we know who’s practising on this device?';
+    : 'Your practice space for the 1 December show — every song, with its lyrics, chords and audio. Before we begin, may we know who’s practising on this device?';
   $('#wel-go').textContent = edit ? 'Save' : 'Start practising';
   $('#wel-cancel').hidden = !edit;
   $('#wel-msg').textContent = '';
@@ -112,12 +118,36 @@ function hideWelcome() {
   w.classList.add('leaving');
   setTimeout(() => { w.hidden = true; w.classList.remove('leaving', 'ready'); }, 450);
 }
-function saveWelcome(e) {
+const isAdmin = () => state.member?.role === 'admin';
+// The email/password fields show while Admin is chosen (and this device isn't signed in as admin yet).
+function welAdminFields() {
+  const show = $('#welcome').dataset.role === 'admin' && !isAdmin();
+  $('#wel-admin').hidden = !show;
+  $('#wel-go').textContent = show ? 'Sign in' : $('#welcome').classList.contains('edit') ? 'Save' : 'Start practising';
+}
+async function saveWelcome(e) {
   e.preventDefault();
   const name = $('#wel-name').value.replace(/\s+/g, ' ').trim().slice(0, 40);
   const role = $('#welcome').dataset.role;
   if (name.length < 2) { $('#wel-msg').textContent = 'Please tell us your name.'; $('#wel-name').focus(); return; }
-  if (!ROLE_TRACK[role]) { $('#wel-msg').textContent = 'Please choose Musician, Singer or Other.'; return; }
+  if (!ROLE_TRACK[role]) { $('#wel-msg').textContent = 'Please choose Musician, Singer or Admin.'; return; }
+  if (role === 'admin' && !isAdmin()) {
+    const email = $('#wel-email').value.trim(), password = $('#wel-pass').value;
+    if (!email || !password) { $('#wel-msg').textContent = 'Admin needs your email and password.'; return; }
+    $('#wel-msg').textContent = 'Signing in…'; $('#wel-go').disabled = true;
+    try {
+      const { data, error } = await db.auth.signInWithPassword({ email: email.includes('@') ? email : `${email.toLowerCase()}@${USERNAME_DOMAIN}`, password });
+      if (error) throw new Error(/invalid/i.test(error.message) ? 'That email or password is not right.' : error.message);
+      const { data: m } = await db.from('wc_users').select('role').eq('user_id', data.user.id).maybeSingle();
+      if (m?.role !== 'admin') { await db.auth.signOut({ scope: 'local' }); throw new Error('This account is not the admin of this app.'); }
+    } catch (err) { $('#wel-msg').textContent = err.message; $('#wel-go').disabled = false; return; }
+    $('#wel-pass').value = '';
+    lset('wc-device-name', name); lset('wc-device-role', 'admin');
+    anaEvent('signin', { username: 'email' }); anaHeartbeat('noflush'); await aqFlush();
+    location.reload();   // start again as the admin
+    return;
+  }
+  if (role !== 'admin' && isAdmin()) { lset('wc-device-name', name); lset('wc-device-role', role); await signOut(); return; }
   const roleChanged = role !== lget('wc-device-role', '');
   lset('wc-device-name', name); lset('wc-device-role', role);
   if (roleChanged) { sset('wc-ly-track', null); if (state.song) renderLyrics(); }
@@ -177,7 +207,6 @@ async function enterAs(member) {
   $$('.admin-only').forEach((b) => { b.hidden = member.role !== 'admin'; });
   $('#signin').hidden = true; $('#boot').hidden = true; $('#app').hidden = false;
   $('#acct-pass').hidden = $('#acct-out').hidden = member.role !== 'admin';
-  $('#acct-admin').hidden = member.role === 'admin';
   dataCachePut({ member });
   anaSessionStart();
   anaEvent(state.offline ? 'open_offline' : 'open', { role: member.role });
@@ -194,6 +223,7 @@ async function signOut() {
   anaEvent('signout'); anaPlayClose(); anaHeartbeat('noflush'); await aqFlush();
   await roomLeave();
   enginePause();
+  if (lget('wc-device-role', '') === 'admin') lset('wc-device-role', '');   // asks again who's practising
   await db.auth.signOut({ scope: 'local' });
   location.reload();
 }
@@ -446,7 +476,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-7';
+const APP_VERSION = '20261128-8';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -1716,7 +1746,6 @@ function wireStatic() {
   setLySize(lget('wc-ly-size', 'M'));
   $('#signin-form').addEventListener('submit', signIn);
   $('#si-cancel').addEventListener('click', hideSignin);
-  $('#acct-admin').addEventListener('click', () => showSignin());
   $$('.tab').forEach((t) => t.addEventListener('click', () => setView(t.dataset.view)));
   $('#acct-btn').addEventListener('click', (e) => { e.stopPropagation(); $('#acct-menu').hidden = !$('#acct-menu').hidden; });
   document.addEventListener('click', () => { $('#acct-menu').hidden = true; });
@@ -1729,6 +1758,8 @@ function wireStatic() {
     $('#welcome').dataset.role = btn.dataset.role;
     $$('#welcome .wel-role').forEach((x) => x.setAttribute('aria-checked', String(x === btn)));
     $('#wel-msg').textContent = '';
+    welAdminFields();
+    if (btn.dataset.role === 'admin' && !isAdmin()) setTimeout(() => $('#wel-email').focus(), 50);
   }));
   $('#ss-select').addEventListener('change', (e) => {
     const slug = e.target.value; if (!slug) return;
@@ -1837,7 +1868,8 @@ function renderSync() {
   v.innerHTML = `<div class="sync-grid">
     <section class="card">
       <div class="row"><h2 style="margin:0">Ableton set</h2><span class="spacer"></span>
-        <label class="btn primary">Read set (.als)…<input type="file" id="als-file" accept=".als" hidden></label></div>
+        ${PHONE ? '' : '<label class="btn primary">Read set (.als)…<input type="file" id="als-file" accept=".als" hidden></label>'}</div>
+      ${PHONE ? '<p class="warnc small">Read set and Export from Ableton work on your MacBook, where Ableton Live and WhiteChristmasSync run. Here you can check the audio and the usage.</p>' : ''}
       <p class="muted small">${meta.als_name ? `Last read: <b>${esc(meta.als_name)}</b> · ${esc(new Date(meta.read_at).toLocaleString())}` : 'No set read yet.'}
        Songs come from the <b>locators</b> (one at each song start, plus “SONG END” after the last). Lyrics from every <b>+LYRICS</b> track, sections from <b>SECTIONS</b>.</p>
       <div id="als-preview"></div>
@@ -1857,7 +1889,7 @@ function renderSync() {
       }).join('')}
     </section>
 
-    <section class="card" id="exp-card"></section>
+    <section class="card" id="exp-card" ${PHONE ? 'hidden' : ''}></section>
 
     <section class="card">
       <h2>Upload exports by hand</h2>
@@ -1880,10 +1912,11 @@ function renderSync() {
     <section class="card" id="usage-card"><h2>Usage</h2><p class="muted small">Loading…</p></section>
 
     <section class="card"><h2>Sign-ins</h2><div id="users">Loading…</div>
-      <p class="muted small">Performers don't sign in: anyone with the link can practise. Only the admin signs in (account menu › Admin sign in) to use this page.</p></section>
+      <p class="muted small">Performers don't sign in: anyone with the link can practise. Only the admin signs in (account menu › Edit name › Admin) to use this page; Read set and Export work on the MacBook.</p></section>
   </div>`;
   renderUploadTable();
-  renderExportCard(); bridgeWatch(); renderUsage();
+  if (!PHONE) { renderExportCard(); bridgeWatch(); }
+  renderUsage();
   db.from('wc_users').select('name,role,created_at').order('created_at').then(({ data }) => {
     const u = $('#users'); if (u) u.innerHTML = (data || []).map((m) => `<div>${esc(m.name)} <span class="muted small">· ${esc(m.role)}</span></div>`).join('');
   });
@@ -1892,7 +1925,7 @@ function renderSync() {
 
 function wireSync() {
   const v = $('#view-sync');
-  $('#als-file', v).addEventListener('change', (e) => readAls(e.target.files[0]));
+  $('#als-file', v)?.addEventListener('change', (e) => readAls(e.target.files[0]));
   $('#aud-refresh', v).addEventListener('click', async () => { await refreshAudioList(); renderSongChips(); renderSync(); });
   $('#aud-files', v).addEventListener('change', (e) => addFiles(e.target.files));
   $('#aud-folder', v).addEventListener('change', (e) => addFiles(e.target.files));

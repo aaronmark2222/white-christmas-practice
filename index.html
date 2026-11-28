@@ -13,7 +13,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=2">
     <link rel="manifest" href="manifest.webmanifest?v=2">
     <title>White Christmas Practice</title>
-    <link rel="stylesheet" href="styles.css?v=20261128-7">
+    <link rel="stylesheet" href="styles.css?v=20261128-8">
   </head>
   <body>
     <div id="boot" class="boot"><img src="icons/logo-360.webp?v=2" alt="" width="160" height="160"><span>Opening…</span></div>
@@ -35,14 +35,20 @@
         <img class="wel-logo" src="icons/logo-360.webp?v=2" alt="White Christmas 2K26" width="200" height="200">
         <form class="wel-card" id="wel-form" autocomplete="on" novalidate>
           <h1 id="wel-title">Welcome to White Christmas 2K26</h1>
-          <p class="wel-sub" id="wel-sub">Your practice space for the 1 December show — every song, with lyrics, chords and the backing tracks. Before we begin, may we know who's practising on this device?</p>
+          <p class="wel-sub" id="wel-sub">Your practice space for the 1 December show — every song, with its lyrics, chords and audio. Before we begin, may we know who's practising on this device?</p>
           <label class="wel-label" for="wel-name">Your name</label>
           <input id="wel-name" name="name" autocomplete="name" autocapitalize="words" spellcheck="false" maxlength="40" placeholder="e.g. Beulah" required>
           <span class="wel-label" id="wel-role-label">You'll be practising as a…</span>
           <div class="wel-roles" role="radiogroup" aria-labelledby="wel-role-label">
             <button type="button" class="wel-role" data-role="musician" role="radio" aria-checked="false"><b>Musician</b><small>Chords first</small></button>
             <button type="button" class="wel-role" data-role="singer" role="radio" aria-checked="false"><b>Singer</b><small>Lyrics first</small></button>
-            <button type="button" class="wel-role" data-role="other" role="radio" aria-checked="false"><b>Other</b><small>Lyrics first</small></button>
+            <button type="button" class="wel-role" data-role="admin" role="radio" aria-checked="false"><b>Admin</b><small>Requires sign in</small></button>
+          </div>
+          <div class="wel-admin" id="wel-admin" hidden>
+            <label class="wel-label" for="wel-email">Admin email</label>
+            <input id="wel-email" class="wel-input" type="email" autocomplete="username" autocapitalize="none" spellcheck="false">
+            <label class="wel-label" for="wel-pass">Password</label>
+            <input id="wel-pass" class="wel-input" type="password" autocomplete="current-password">
           </div>
           <p class="wel-msg" id="wel-msg" role="status"></p>
           <div class="wel-actions"><button type="button" class="btn ghost" id="wel-cancel" hidden>Cancel</button><button class="btn primary" type="submit" id="wel-go">Start practising</button></div>
@@ -79,7 +85,6 @@
           <div id="acct-menu" class="menu" hidden>
             <button id="acct-pass">Change password</button>
             <button id="acct-device">Edit name</button>
-            <button id="acct-admin">Admin sign in</button>
             <button id="acct-out">Sign out</button>
           </div>
         </div>
@@ -147,6 +152,6 @@
 
     <dialog id="dlg" class="dlg"></dialog>
     <div id="toast" class="toast" hidden></div>
-    <script type="module" src="app.js?v=20261128-7"></script>
+    <script type="module" src="app.js?v=20261128-8"></script>
   </body>
 </html>
