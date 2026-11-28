@@ -5,7 +5,7 @@
 // plays and the others follow. The admin (Aaron) has an Ableton Sync page that reads the
 // .als (songs from locators, +LYRICS tracks, SECTIONS) and uploads the exported audio to R2.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.52.0';
-import { parseAlsFile } from './als.js?v=20261128-17';
+import { parseAlsFile } from './als.js?v=20261128-18';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -676,7 +676,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-17';
+const APP_VERSION = '20261128-18';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -833,7 +833,7 @@ window.addEventListener('online', () => setTimeout(aqFlush, 2000));
 const pt = {
   mode: sget('wc-mode', 'mix'), files: {}, filesFor: null, filesAt: 0,
   audio: new Audio(), ctx: null, master: null, tracks: [], playing: false,
-  startAt: 0, offset: 0, mixer: sget('wc-mixer', {}), loadingToken: 0,
+  startAt: 0, offset: 0, want: null, wantTries: 0, mixer: sget('wc-mixer', {}), loadingToken: 0,
 };
 pt.audio.preload = 'auto';
 pt.audio.setAttribute('playsinline', '');
@@ -884,7 +884,11 @@ function applyGains() {
 
 function enginePosition() {
   if (room.following) return roomPosition();
-  if (engineMode() === 'mix') return pt.audio.currentTime || 0;
+  if (engineMode() === 'mix') {
+    // Paused, or a jump the player hasn't carried out yet: the app's own record (as TSP Work).
+    if (pt.audio.paused || pt.want != null) return pt.want ?? pt.offset;
+    return pt.audio.currentTime || 0;
+  }
   return pt.playing ? pt.offset + (pt.ctx.currentTime - pt.startAt) : pt.offset;
 }
 // What you hear lags what the engine reports by the output latency (Bluetooth
@@ -919,7 +923,9 @@ async function enginePlay() {
   roomCancelAuto(true);
   if (engineMode() === 'mix') {
     if (!pt.audio.src) return;
-    if (pt.audio.ended || pt.audio.currentTime >= songDuration() - 0.05) pt.audio.currentTime = 0;
+    // Start from where the app says the playhead is, not where the player happens to be.
+    if (pt.offset >= songDuration() - 0.05) pt.offset = 0;
+    mixSeek(pt.offset);
     try { const c = ensureCtx(); if (c.state !== 'running') c.resume(); } catch { /* latency stays 0 */ }
     try { await pt.audio.play(); } catch (e) { toast('Tap play again to start audio.'); console.warn(e); anaEvent('play_blocked', { error: String(e?.name || e) }); }
   } else {
@@ -937,16 +943,35 @@ function enginePause() {
   if (engineIsPlaying()) anaCount('pauses');
   if (room.following) return roomCmd('pause');
   roomCancelAuto();
-  if (engineMode() === 'mix') pt.audio.pause();
+  if (engineMode() === 'mix') { pt.offset = enginePosition(); pt.audio.pause(); }
   else if (pt.playing) { pt.offset = enginePosition(); stopSources(); pt.playing = false; }
   afterTransport();
+}
+// Move the Mixdown player. A file that hasn't loaded yet (or a jump into a part that
+// hasn't downloaded) can drop the jump without a word, so it is remembered in pt.want
+// and carried out again until the player is really there.
+function mixSeek(sec) {
+  pt.want = sec; pt.wantTries = 0;
+  mixApplyWant();
+}
+function mixApplyWant() {
+  if (pt.want == null || !pt.audio.getAttribute('src') || pt.audio.readyState < 1) return;   // waits for loadedmetadata
+  if (Math.abs((pt.audio.currentTime || 0) - pt.want) < 0.3 && !pt.audio.seeking) { pt.want = null; return; }
+  try { pt.audio.currentTime = pt.want; } catch { /* not ready: tried again shortly */ }
+}
+function mixCheckWant() {
+  if (pt.want == null || pt.audio.seeking) return;
+  if (Math.abs((pt.audio.currentTime || 0) - pt.want) < 0.3) { pt.want = null; return; }
+  if (++pt.wantTries > 20) { pt.want = null; return; }   // give up after ~10 s rather than loop
+  mixApplyWant();
 }
 function engineSeek(sec) {
   anaCount('seeks');
   if (room.following) return roomCmd('seek', { t: sec });
   roomCancelAuto();
   sec = Math.max(0, Math.min(sec, songDuration()));
-  if (engineMode() === 'mix') { try { pt.audio.currentTime = sec; } catch { /* not loaded */ } }
+  pt.offset = sec;
+  if (engineMode() === 'mix') mixSeek(sec);
   else if (pt.playing) { stopSources(); pt.offset = sec; pt.startAt = pt.ctx.currentTime + 0.03; for (const t of pt.tracks) startSource(t, pt.startAt, sec); }
   else pt.offset = sec;
   lyricsJumpScroll = true;
@@ -975,7 +1000,8 @@ function setMode(mode) {
   if (to !== from) {
     // stop the old engine quietly and start the new one at the same spot
     if (from === 'mix') pt.audio.pause(); else { stopSources(); pt.playing = false; }
-    if (to === 'mix') { try { pt.audio.currentTime = pos; } catch { /* later */ } } else pt.offset = pos;
+    pt.offset = pos;
+    if (to === 'mix') mixSeek(pos);
     if (was) enginePlay();
   }
   renderTransport(); renderMixer(); afterTransport();
@@ -984,8 +1010,8 @@ function setMode(mode) {
 function handOver() {
   if (pt.mode !== 'multi' || engineMode() !== 'multi' || pt.playing) return;
   const was = !pt.audio.paused && !pt.audio.ended;
-  const at = pt.audio.getAttribute('src') ? (pt.audio.currentTime || 0) : pt.offset;
-  pt.audio.pause();
+  const at = was && pt.want == null ? (pt.audio.currentTime || 0) : (pt.want ?? pt.offset);
+  pt.audio.pause(); pt.want = null;
   pt.offset = at;
   if (was) enginePlay(); else afterTransport();
 }
@@ -1108,7 +1134,7 @@ function engineWatch() {
   if (pt.stuck === 1) { pt.ctx.resume().catch(() => {}); return; }
   if (pt.stuck >= 3) { pt.stuck = 0; pt.offset = enginePosition(); stopSources(); pt.playing = false; afterTransport(); toast('The browser paused the audio. Press play to carry on.'); anaEvent('play_blocked', { error: 'engine_stalled' }); }
 }
-setInterval(() => { syncAudible(); engineWatch(); }, 500);
+setInterval(() => { syncAudible(); engineWatch(); if (engineMode() === 'mix') mixCheckWant(); }, 500);
 
 async function selectSong(slug, opts = {}) {
   const song = state.songs.find((s) => s.slug === slug);
@@ -1118,7 +1144,7 @@ async function selectSong(slug, opts = {}) {
   if (!opts.auto) roomCancelAuto(true);
   state.song = song; lset('wc-song', slug);
   pt.loadingToken += 1;
-  stopSources(); pt.playing = false; pt.offset = 0;
+  stopSources(); pt.playing = false; pt.offset = 0; pt.want = null;
   for (const t of pt.tracks) { try { t.gain?.disconnect(); t.analyser?.disconnect(); } catch { /* gone */ } }
   pt.tracks = []; pt.files = {}; pt.filesFor = null; pt.readyFor = -1; pt.loadRun = -1; pt.loadRunP = null;
   pt.audio.pause(); pt.audio.removeAttribute('src'); pt.audio.load();
@@ -1150,10 +1176,13 @@ function neighbour(d) {
 }
 
 pt.audio.addEventListener('error', () => { if (pt.audio.getAttribute('src')) anaEvent('audio_error', { track: 'mixdown', code: pt.audio.error?.code || null, message: pt.audio.error?.message || '' }); });
-pt.audio.addEventListener('ended', () => { renderTransport(); roomHostSend(true); songEnded(); });
+pt.audio.addEventListener('ended', () => { if (engineMode() === 'mix') { pt.want = null; pt.offset = songDuration(); } renderTransport(); roomHostSend(true); songEnded(); });
 pt.audio.addEventListener('play', () => afterTransport());
-pt.audio.addEventListener('pause', () => afterTransport());
-pt.audio.addEventListener('loadedmetadata', () => renderTransport());
+// Paused from outside the app (headphones, a call, the lock screen): keep the app's record in step.
+pt.audio.addEventListener('pause', () => { if (engineMode() === 'mix' && pt.want == null && pt.audio.getAttribute('src') && !pt.audio.ended) pt.offset = pt.audio.currentTime || 0; afterTransport(); });
+pt.audio.addEventListener('loadedmetadata', () => { mixApplyWant(); renderTransport(); });
+pt.audio.addEventListener('seeked', () => mixCheckWant());
+pt.audio.addEventListener('canplay', () => mixApplyWant());
 
 // ------------------------------------------------------------------ transport UI
 // Icons are SVG (TSP Work's set), never text symbols: symbols like ▶ ❚❚ ⏮ come from different
