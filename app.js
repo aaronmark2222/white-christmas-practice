@@ -5,7 +5,7 @@
 // plays and the others follow. The admin (Aaron) has an Ableton Sync page that reads the
 // .als (songs from locators, +LYRICS tracks, SECTIONS) and uploads the exported audio to R2.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.52.0';
-import { parseAlsFile } from './als.js?v=20261128-11';
+import { parseAlsFile } from './als.js?v=20261128-12';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -176,7 +176,7 @@ function welTiles() {
   const transport = (slug) => {
     const d = WEL_SHOW[slug];
     return `<div class="wc-tile wc-glass"><div class="wc-label">${e(welTitle(slug))}</div><div class="wc-chips"><span class="wc-keyswap"><span>Key ${e(d.key)}</span><span>Key ${e(slug === 'snow-is-falling' ? 'A (from G)' : d.key)}</span></span><span>${d.bpm} BPM</span><span>Bar <span class="wc-beats">${[0, 1, 2, 3].map((i) => `<i style="--i:${i}"></i>`).join('')}</span></span></div>
-      <div class="wc-transport"><i>⏮</i><i>⇤</i><i class="play">❚❚</i><i>■</i><i>⏭</i><span class="wc-seek"><b></b></span></div></div>`;
+      <div class="wc-transport"><i>${ICONS.prev}</i><i>${ICONS.start}</i><i class="play">${ICONS.pause}</i><i>${ICONS.stop}</i><i>${ICONS.next}</i><span class="wc-seek"><b></b></span></div></div>`;
   };
   const chart = (slug) => {
     const c = WEL_SHOW[slug].chords;
@@ -675,7 +675,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-11';
+const APP_VERSION = '20261128-12';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -1155,6 +1155,20 @@ pt.audio.addEventListener('pause', () => afterTransport());
 pt.audio.addEventListener('loadedmetadata', () => renderTransport());
 
 // ------------------------------------------------------------------ transport UI
+// Icons are SVG (TSP Work's set), never text symbols: symbols like ▶ ❚❚ ⏮ come from different
+// fonts on each device (emoji on iPad) with their own size and baseline, which pushed the pause
+// sign off-centre. SVGs are centred by the button's grid, the same everywhere.
+const ICONS = {
+  start: '<svg class="ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 3h2v10H3zM13 3v10L6 8z" fill="currentColor"/></svg>',
+  play: '<svg class="ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5v11L13.5 8z" fill="currentColor"/></svg>',
+  pause: '<svg class="ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 3h3v10H4zM9 3h3v10H9z" fill="currentColor"/></svg>',
+  stop: '<svg class="ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 3.5h9v9h-9z" fill="currentColor"/></svg>',
+  prev: '<svg class="ic" viewBox="0 0 16 16" width="15" height="14" aria-hidden="true"><path d="M2 3h2v10H2zM9 3v10L4.5 8zM15 3v10L10.5 8z" fill="currentColor"/></svg>',
+  next: '<svg class="ic" viewBox="0 0 16 16" width="15" height="14" aria-hidden="true"><path d="M12 3h2v10h-2zM7 3v10l4.5-5zM1 3v10l4.5-5z" fill="currentColor"/></svg>',
+  fsEnter: '<svg class="ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 2h5v2H4v3H2zM9 2h5v5h-2V4H9zM2 9h2v3h3v2H2zM12 9h2v5H9v-2h3z" fill="currentColor"/></svg>',
+  fsExit: '<svg class="ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 2h2v5H2V5h3zM9 2h2v3h3v2H9zM2 9h5v5H5v-3H2zM9 9h5v2h-3v3H9z" fill="currentColor"/></svg>',
+};
+
 let seeking = false;
 function renderTransport() {
   const s = state.song;
@@ -1165,7 +1179,8 @@ function renderTransport() {
     b.disabled = b.dataset.mode === 'mix' ? !hasMix() : !pt.tracks.length;
   });
   const busy = multiLoading() || (mode === 'multi' && pt.tracks.some((t) => audible(t) && t.loading));
-  $('#tp-play').textContent = engineIsPlaying() ? '❚❚' : '▶';
+  const playing = !!engineIsPlaying(), pb = $('#tp-play');
+  if (pb.dataset.on !== String(playing)) { pb.dataset.on = String(playing); pb.innerHTML = playing ? ICONS.pause : ICONS.play; pb.classList.toggle('on', playing); pb.setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
   const playable = room.following || (mode === 'mix' ? hasMix() : pt.tracks.length > 0);
   ['#tp-play', '#tp-stop', '#tp-start', '#tp-seek'].forEach((q) => { $(q).disabled = !playable; });
   $('#tp-len').textContent = fmt(room.following ? room.anchor?.duration || s?.duration_seconds : songDuration());
@@ -1764,7 +1779,7 @@ function toggleFs(on = !document.body.classList.contains('fs')) {
   document.body.classList.remove('fs-quiet');
   if (on) { try { document.documentElement.requestFullscreen?.(); } catch { /* iPhone */ } fsPoke(); }
   else { try { if (document.fullscreenElement) document.exitFullscreen(); } catch { /* fine */ } }
-  $('#btn-fs').classList.toggle('on', on);
+  $('#btn-fs').classList.toggle('on', on); $('#btn-fs').innerHTML = on ? ICONS.fsExit : ICONS.fsEnter;
   lyricsFit(); lyricsJumpScroll = true;
 }
 function fsPoke() {
@@ -2010,7 +2025,7 @@ function roomStatusText() {
     return `Following ${room.hostName || 'the host'} · ${room.syncMs != null ? `synced ±${room.syncMs} ms` : 'syncing…'}`;
   }
   if (room.host) {
-    if (room.autoAt) return `${state.song?.name || 'Next song'} starts in ${Math.max(1, Math.ceil((room.autoAt - Date.now()) / 1000))} s · press ■ to stay here`;
+    if (room.autoAt) return `${state.song?.name || 'Next song'} starts in ${Math.max(1, Math.ceil((room.autoAt - Date.now()) / 1000))} s · press Stop to stay here`;
     if (!roomJoined()) return 'Room: reconnecting…';
   }
   return '';
@@ -2246,8 +2261,8 @@ function renderSync() {
         const have = state.audio[s.slug] || {};
         return `<h3>${esc(s.name)}</h3><div class="status-grid">${els.map((e) => {
           const f = have[e.slug];
-          return `<div class="st ${f ? 'have' : ''}"><b><span class="dot" style="background:${esc(e.color || '#888')}"></span>${esc(e.label)}</b>${f ? `<span class="ok">✓ ${mb(f.bytes)} · ${esc(f.ext)}</span> <button class="btn small ghost" data-del="${esc(s.slug)}|${esc(e.slug)}" title="Delete this file">✕</button>` : '<span class="muted">—</span>'}</div>`;
-        }).join('')}${Object.keys(have).filter((k) => !els.some((e) => e.slug === k)).map((k) => `<div class="st have"><b>${esc(k)}</b><span class="warnc">not in the set any more</span> <button class="btn small ghost" data-del="${esc(s.slug)}|${esc(k)}">✕</button></div>`).join('')}</div>`;
+          return `<div class="st ${f ? 'have' : ''}"><b><span class="dot" style="background:${esc(e.color || '#888')}"></span>${esc(e.label)}</b>${f ? `<span class="ok">✓ ${mb(f.bytes)} · ${esc(f.ext)}</span> <button class="btn small ghost" data-del="${esc(s.slug)}|${esc(e.slug)}" title="Delete this file" aria-label="Delete this file"><svg class="ic ic-line" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>` : '<span class="muted">—</span>'}</div>`;
+        }).join('')}${Object.keys(have).filter((k) => !els.some((e) => e.slug === k)).map((k) => `<div class="st have"><b>${esc(k)}</b><span class="warnc">not in the set any more</span> <button class="btn small ghost" data-del="${esc(s.slug)}|${esc(k)}" aria-label="Delete this file"><svg class="ic ic-line" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>`).join('')}</div>`;
       }).join('')}
     </section>
 
