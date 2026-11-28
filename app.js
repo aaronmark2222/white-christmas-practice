@@ -7,7 +7,7 @@
 // supabase-js 2.52.0 is kept in the site (vendor/supabase.js, loaded by index.html) rather than fetched
 // from a CDN: one less outside site that could leave a performer with a blank page.
 const { createClient } = window.supabase;
-import { parseAlsFile } from './als.js?v=20261128-19';
+import { parseAlsFile } from './als.js?v=20261129-01';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -34,14 +34,15 @@ function toast(msg, ms = 3200) {
 
 // Running order for 1 December 2026 (Aaron, 28 Nov). `slug` links an item to a song in the set;
 // items without one (a cappella, guitar solo) have no audio in the app: listed, not playable.
-// `title` overrides the set's name where the show calls the song something else.
+// Song names follow the .als locators; `title` only adds what a locator can't hold (the apostrophe
+// in "Mary’s Boy Child", whose locator is MARYS BOY CHILD).
 const SHOW = [
   { slug: 'snow-is-falling', who: 'Sherwin Maben' },
   { slug: 'bethlehemachya-sheraanth', who: 'Ethan Tauro' },
   { slug: 'white-christmas', who: 'Carl Joy' },
   { slug: 'ah-ha-enchi', who: 'Beulah Newton' },
   { slug: 'gloria', who: 'Adolf Jayathilak & Joshal Sweeda Dsouza' },
-  { slug: 'marys-boy-child', title: 'Long Time Ago (Mary’s Boy Child)', who: 'Sherwin Maben' },
+  { slug: 'marys-boy-child', title: 'Mary’s Boy Child', who: 'Sherwin Maben' },
   { slug: 'oh-holy-night', who: 'Carl Joy' },
   { slug: 'silent-night', who: 'Beulah Newton' },
   { slug: null, title: 'Balmatta Acapella', who: 'a cappella · no audio' },
@@ -72,7 +73,14 @@ const state = {
 };
 
 // ------------------------------------------------------------------ auth
-function showDlg(d) { if (typeof d.showModal === 'function') { try { d.showModal(); return; } catch { /* fall through */ } } if (typeof d.close !== 'function') d.close = () => { d.removeAttribute('open'); d.classList.remove('dlg-fallback'); }; d.setAttribute('open', ''); d.classList.add('dlg-fallback'); }
+// Focus the box itself, not its first button (that gave "Snow Is Falling" a blue ring), and bring
+// the chosen song into view in the running-order picker.
+function dlgFocus(d) {
+  d.tabIndex = -1;
+  try { d.focus({ preventScroll: true }); } catch { /* old browsers */ }
+  d.querySelector('.list-btn.active')?.scrollIntoView({ block: 'center' });
+}
+function showDlg(d) { if (typeof d.showModal === 'function') { try { d.showModal(); dlgFocus(d); return; } catch { /* fall through */ } } if (typeof d.close !== 'function') d.close = () => { d.removeAttribute('open'); d.classList.remove('dlg-fallback'); }; d.setAttribute('open', ''); d.classList.add('dlg-fallback'); }
 // Opened inside Instagram / Facebook / another app's built-in browser: those can forget the name
 // and saved songs, so suggest Safari or Chrome once (a tip, never a block).
 function inAppNote() {
@@ -653,8 +661,25 @@ async function offlineDownload(slugs, { everything, onlyUpdates } = {}) {
   toast(job.cancelled ? 'Stopped saving audio.' : `Saved ${job.done - job.failed} file${job.done - job.failed === 1 ? '' : 's'} on this device${job.failed ? ` (${job.failed} failed — try again on a better connection)` : ''}.`);
   renderOfflinePanel(); renderSongChips();
 }
+// The app's own yes/no box instead of the browser's confirm(): on iPhone, closing the system box
+// can count as another tap on the button underneath, which opened it again, over and over.
+let askOpen = null;
+function ask(text, yes = 'OK', no = 'Cancel', danger = false) {
+  if (askOpen) return askOpen.then(() => false);   // one at a time; a repeat tap is ignored
+  askOpen = new Promise((resolve) => {
+    const d = document.createElement('dialog'); d.className = 'dlg ask-dlg';
+    d.innerHTML = `<p style="margin:0 0 4px;font-size:15px">${esc(text)}</p><div class="actions"><button type="button" class="btn" data-a="0">${esc(no)}</button><button type="button" class="btn ${danger ? 'danger' : 'primary'}" data-a="1">${esc(yes)}</button></div>`;
+    document.body.appendChild(d);
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; try { d.close(); } catch { /* fallback */ } d.remove(); setTimeout(() => { askOpen = null; }, 400); resolve(v); };
+    d.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (b) { e.preventDefault(); e.stopPropagation(); finish(b.dataset.a === '1'); } });
+    d.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });
+    showDlg(d);
+  });
+  return askOpen;
+}
 async function offlineClear() {
-  if (!confirm('Delete the practice audio saved on this device? It saves again as songs are played.')) return;
+  if (!(await ask('Delete the practice audio saved on this device? It saves again as songs are played.', 'Delete', 'Keep', true))) return;
   try { await caches.delete(OFFLINE_CACHE); } catch { /* ignore */ }
   anaEvent('offline_clear', offlineStats(), null);
   offline.manifest = {}; offlineSaveManifest(); memBlobs.clear();
@@ -692,7 +717,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-19';
+const APP_VERSION = '20261129-01';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -2321,9 +2346,9 @@ function renderSync() {
       <p class="muted small">${meta.als_name ? `Last read: <b>${esc(meta.als_name)}</b> · ${esc(new Date(meta.read_at).toLocaleString())}` : 'No set read yet.'}
        Songs come from the <b>locators</b> (one at each song start, plus “SONG END” after the last). Lyrics from every <b>+LYRICS</b> track, sections from <b>SECTIONS</b>.</p>
       <div id="als-preview"></div>
-      <table class="tbl"><thead><tr><th>Song</th><th>Length</th><th>Key</th><th>BPM</th><th>Lyrics tracks</th><th>Sections</th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Song</th><th>Length</th><th>Key</th><th>BPM</th><th>Lyrics tracks</th><th>Sections</th></tr></thead><tbody>
       ${state.songs.map((s) => `<tr><td><b>${esc(s.name)}</b></td><td>${fmt(s.duration_seconds)}</td><td>${esc(s.song_key || '')}</td><td>${esc(s.bpm || '')}</td><td>${(s.lyrics?.tracks || []).map((t) => esc(t.label)).join(', ')}</td><td>${(s.lyrics?.sections || []).length}</td></tr>`).join('')}
-      </tbody></table>
+      </tbody></table></div>
     </section>
 
     <section class="card">
@@ -2389,7 +2414,7 @@ function wireSync() {
     const del = e.target.closest('[data-del]');
     if (del) {
       const [song, el] = del.dataset.del.split('|');
-      if (!confirm(`Delete ${el} of ${song}? Players will no longer have it.`)) return;
+      if (!(await ask(`Delete ${el} of ${song}? Players will no longer have it.`, 'Delete', 'Keep', true))) return;
       try { await fn({ action: 'delete', song, element: el }); toast('Deleted.'); await refreshAudioList(); renderSync(); } catch (err) { toast(`Delete failed: ${err.message}`); }
     }
     if (e.target.id === 'als-save') saveAls();
@@ -2397,7 +2422,7 @@ function wireSync() {
     if (e.target.id === 'exp-none') { exp.selected = new Set(); lset('wc-exp-sel', []); renderExportCard(); }
     if (e.target.id === 'exp-start') exportStart();
     if (e.target.id === 'exp-after') bridgeCall('/export/cancel', { after_song: true }).then(exportPoll);
-    if (e.target.id === 'exp-cancel') { if (confirm('Cancel the export now? Live is put back as it was.')) bridgeCall('/export/cancel', {}).then(exportPoll); }
+    if (e.target.id === 'exp-cancel') { if (await ask('Cancel the export now? Live is put back as it was.', 'Cancel export', 'Keep going', true)) bridgeCall('/export/cancel', {}).then(exportPoll); }
     if (e.target.id === 'exp-retry') bridgeProbe(true);
     if (e.target.id === 'up-go') uploadAll();
     if (e.target.id === 'up-clear') { sync.rows = []; renderUploadTable(); }
@@ -2512,17 +2537,17 @@ async function renderUsage() {
   const when = (t) => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   box.innerHTML = `<div class="row"><h2 style="margin:0">Usage</h2><span class="spacer"></span><button class="btn small" id="usage-refresh">Refresh</button><button class="btn small" id="usage-csv">Download all data (CSV)</button></div>
     <p class="small">Last 3 weeks: <b>${tot.s}</b> sessions · <b>${minutes(tot.a)}</b> app open · <b>${minutes(tot.p)}</b> of practice playing · ${(devices.data || []).length} device${(devices.data || []).length === 1 ? '' : 's'}</p>
-    <h3>By day</h3><table class="tbl"><thead><tr><th>Day</th><th>Sessions</th><th>Devices</th><th>App open</th><th>Practice</th><th>Plays</th></tr></thead><tbody>
-    ${(daily.data || []).map((d) => `<tr><td>${esc(new Date(d.day + 'T00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }))}</td><td>${d.sessions}</td><td>${d.devices}</td><td>${minutes(d.active_minutes)}</td><td>${minutes(d.practice_minutes)}</td><td>${d.plays}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing yet.</td></tr>'}</tbody></table>
-    <h3>By person</h3><table class="tbl"><thead><tr><th>Person</th><th>Devices</th><th>Sessions</th><th>App open</th><th>Practice</th><th>Songs</th><th>Last seen</th></tr></thead><tbody>
-    ${(persons.data || []).filter((x) => x.sessions > 0).map((x) => `<tr><td><b>${esc(x.name)}</b><br><span class="muted small">${esc(x.role === 'musician' ? 'Musician' : x.role === 'singer' ? 'Singer' : x.role)}</span></td><td>${x.devices}</td><td>${x.sessions}</td><td>${minutes(x.active_minutes)}</td><td>${minutes(x.practice_minutes)}</td><td>${x.songs}</td><td class="small">${x.last_seen ? esc(when(x.last_seen)) : '—'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted small">No one yet.</td></tr>'}</tbody></table>
+    <h3>By day</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Day</th><th>Sessions</th><th>Devices</th><th>App open</th><th>Practice</th><th>Plays</th></tr></thead><tbody>
+    ${(daily.data || []).map((d) => `<tr><td>${esc(new Date(d.day + 'T00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }))}</td><td>${d.sessions}</td><td>${d.devices}</td><td>${minutes(d.active_minutes)}</td><td>${minutes(d.practice_minutes)}</td><td>${d.plays}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>
+    <h3>By person</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Person</th><th>Devices</th><th>Sessions</th><th>App open</th><th>Practice</th><th>Songs</th><th>Last seen</th></tr></thead><tbody>
+    ${(persons.data || []).filter((x) => x.sessions > 0).map((x) => `<tr><td><b>${esc(x.name)}</b><br><span class="muted small">${esc(x.role === 'musician' ? 'Musician' : x.role === 'singer' ? 'Singer' : x.role)}</span></td><td>${x.devices}</td><td>${x.sessions}</td><td>${minutes(x.active_minutes)}</td><td>${minutes(x.practice_minutes)}</td><td>${x.songs}</td><td class="small">${x.last_seen ? esc(when(x.last_seen)) : '—'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted small">No one yet.</td></tr>'}</tbody></table></div>
     ${(() => { const waiting = (persons.data || []).filter((x) => !x.sessions).map((x) => x.name); return waiting.length ? `<p class="muted small">Not opened the app yet: ${waiting.map(esc).join(', ')}.</p>` : ''; })()}
-    <h3>By song</h3><table class="tbl"><thead><tr><th>Song</th><th>Plays</th><th>To the end</th><th>Practice</th><th>Mixdown / Multitrack / Room</th><th>Devices</th></tr></thead><tbody>
-    ${(songs.data || []).map((x) => `<tr><td><b>${esc(usageSongName(x.song_slug))}</b></td><td>${x.plays}</td><td>${x.played_to_end}</td><td>${minutes(x.practice_minutes)}</td><td class="small">${minutes(x.mixdown_minutes)} / ${minutes(x.multitrack_minutes)} / ${minutes(x.room_minutes)}</td><td>${x.devices}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing yet.</td></tr>'}</tbody></table>
-    <h3>By device</h3><table class="tbl"><thead><tr><th>Device</th><th>Sessions</th><th>App open</th><th>Practice</th><th>Errors</th><th>Last seen</th></tr></thead><tbody>
-    ${(devices.data || []).map((d) => `<tr><td><b>${esc(d.device || '?')}</b><br><span class="muted small">${esc([d.os, d.browser, d.home_screen_app ? 'home-screen app' : ''].filter(Boolean).join(' · '))}</span></td><td>${d.sessions}</td><td>${minutes(d.active_minutes)}</td><td>${minutes(d.practice_minutes)}</td><td class="${d.errors ? 'badc' : ''}">${d.errors}</td><td class="small">${esc(when(d.last_seen))}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing yet.</td></tr>'}</tbody></table>
-    <h3>Latest plays</h3><table class="tbl"><thead><tr><th>When</th><th>Song</th><th>How</th><th>Played</th><th>Device</th></tr></thead><tbody>
-    ${(recent.data || []).map((x) => `<tr><td class="small">${esc(when(x.started_at))}</td><td>${esc(usageSongName(x.song_slug))}${x.reached_end ? ' <span class="ok small">✓ end</span>' : ''}</td><td class="small">${esc(x.mode)}${x.room_role ? ' · room ' + esc(x.room_role) : ''}${x.seeks ? ` · ${x.seeks} seeks` : ''}</td><td>${minutes(Number(x.seconds_played) / 60)}</td><td class="small">${esc(devName(x.device_id))}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing yet.</td></tr>'}</tbody></table>
+    <h3>By song</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Song</th><th>Plays</th><th>To the end</th><th>Practice</th><th>Mixdown / Multitrack / Room</th><th>Devices</th></tr></thead><tbody>
+    ${(songs.data || []).map((x) => `<tr><td><b>${esc(usageSongName(x.song_slug))}</b></td><td>${x.plays}</td><td>${x.played_to_end}</td><td>${minutes(x.practice_minutes)}</td><td class="small">${minutes(x.mixdown_minutes)} / ${minutes(x.multitrack_minutes)} / ${minutes(x.room_minutes)}</td><td>${x.devices}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>
+    <h3>By device</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Device</th><th>Sessions</th><th>App open</th><th>Practice</th><th>Errors</th><th>Last seen</th></tr></thead><tbody>
+    ${(devices.data || []).map((d) => `<tr><td><b>${esc(d.device || '?')}</b><br><span class="muted small">${esc([d.os, d.browser, d.home_screen_app ? 'home-screen app' : ''].filter(Boolean).join(' · '))}</span></td><td>${d.sessions}</td><td>${minutes(d.active_minutes)}</td><td>${minutes(d.practice_minutes)}</td><td class="${d.errors ? 'badc' : ''}">${d.errors}</td><td class="small">${esc(when(d.last_seen))}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>
+    <h3>Latest plays</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>When</th><th>Song</th><th>How</th><th>Played</th><th>Device</th></tr></thead><tbody>
+    ${(recent.data || []).map((x) => `<tr><td class="small">${esc(when(x.started_at))}</td><td>${esc(usageSongName(x.song_slug))}${x.reached_end ? ' <span class="ok small">✓ end</span>' : ''}</td><td class="small">${esc(x.mode)}${x.room_role ? ' · room ' + esc(x.room_role) : ''}${x.seeks ? ` · ${x.seeks} seeks` : ''}</td><td>${minutes(Number(x.seconds_played) / 60)}</td><td class="small">${esc(devName(x.device_id))}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Nothing yet.</td></tr>'}</tbody></table></div>
     <h3>Problems</h3>${(errors.data || []).map((e) => `<div class="small" style="margin:4px 0"><span class="badc">${esc(e.kind)}</span> · ${esc(when(e.at))} · ${esc(devName(e.device_id))}${e.song_slug ? ' · ' + esc(usageSongName(e.song_slug)) : ''}<br><span class="muted">${esc(String(e.detail?.message || e.detail?.error || JSON.stringify(e.detail)).slice(0, 220))}</span></div>`).join('') || '<p class="ok small">No errors recorded.</p>'}`;
   $('#usage-refresh').onclick = renderUsage;
   $('#usage-csv').onclick = usageCsv;
@@ -2713,11 +2738,11 @@ function renderUploadTable() {
     working: `<div class="bar"><i style="width:${Math.round(r.progress * 100)}%"></i></div><span class="small muted">${esc(r.note)}</span>`,
     done: `<span class="ok">✓ ${esc(r.note || 'uploaded')}</span>`, skipped: `<span class="muted">${esc(r.note)}</span>`, error: `<span class="badc">${esc(r.note)}</span>`,
   }[r.status] || '');
-  box.innerHTML = `<table class="tbl"><thead><tr><th>File</th><th>Song</th><th>Track</th><th>Status</th></tr></thead><tbody>${sync.rows.map((r, i) => `<tr>
+  box.innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>File</th><th>Song</th><th>Track</th><th>Status</th></tr></thead><tbody>${sync.rows.map((r, i) => `<tr>
     <td>${esc(r.file.name)}<br><span class="muted small">${mb(r.file.size)}</span></td>
     <td><select data-row="${i}" data-field="song" ${sync.busy ? 'disabled' : ''}>${songOpts(r.song)}</select></td>
     <td><select data-row="${i}" data-field="element" ${sync.busy ? 'disabled' : ''}>${elOpts(r.element)}</select></td>
-    <td>${stat(r)}</td></tr>`).join('')}</tbody></table>
+    <td>${stat(r)}</td></tr>`).join('')}</tbody></table></div>
     <div class="row" style="margin-top:10px"><span class="spacer"></span><button class="btn" id="up-clear" ${sync.busy ? 'disabled' : ''}>Clear list</button><button class="btn primary" id="up-go" ${sync.busy ? 'disabled' : ''}>Upload ${sync.rows.filter((r) => r.status === 'ready' && r.song && r.element).length} files</button></div>`;
 }
 
@@ -2827,5 +2852,5 @@ setInterval(maybeCheckForUpdate, 3 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) maybeCheckForUpdate(); });
 
 // Test hook for the headless checks (only with ?debug in the address).
-if (/[?&]debug\b/.test(location.search)) window.__wc = { pt, engineMode, multiReady, enginePosition, heardPosition };
+if (/[?&]debug\b/.test(location.search)) window.__wc = { pt, engineMode, multiReady, enginePosition, heardPosition, ask };
 boot().catch((e) => { console.error(e); $('#boot').textContent = `Could not start: ${e.message}`; });
