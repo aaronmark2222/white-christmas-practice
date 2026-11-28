@@ -5,7 +5,7 @@
 // plays and the others follow. The admin (Aaron) has an Ableton Sync page that reads the
 // .als (songs from locators, +LYRICS tracks, SECTIONS) and uploads the exported audio to R2.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.52.0';
-import { parseAlsFile } from './als.js?v=20261128-8';
+import { parseAlsFile } from './als.js?v=20261128-9';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -120,16 +120,26 @@ function hideWelcome() {
 }
 const isAdmin = () => state.member?.role === 'admin';
 // The email/password fields show while Admin is chosen (and this device isn't signed in as admin yet).
-function welAdminFields() {
-  const show = $('#welcome').dataset.role === 'admin' && !isAdmin();
-  $('#wel-admin').hidden = !show;
-  $('#wel-go').textContent = show ? 'Sign in' : $('#welcome').classList.contains('edit') ? 'Save' : 'Start practising';
+// Admin chosen: the name field greys out (the admin's name comes from the account) and the
+// button says Sign in; pressing it asks for the email and password.
+function welAdminFields(reveal = false) {
+  const admin = $('#welcome').dataset.role === 'admin';
+  const signing = admin && !isAdmin();
+  const nameEl = $('#wel-name');
+  nameEl.disabled = admin;
+  nameEl.placeholder = admin ? 'Not needed for Admin' : 'e.g. Beulah';
+  nameEl.closest('form').classList.toggle('wel-admin-mode', admin);
+  if (!reveal) $('#wel-admin').hidden = true;
+  if (reveal && signing) { $('#wel-admin').hidden = false; setTimeout(() => $('#wel-email').focus(), 50); }
+  $('#wel-go').textContent = signing ? 'Sign in' : $('#welcome').classList.contains('edit') ? 'Save' : 'Start practising';
 }
 async function saveWelcome(e) {
   e.preventDefault();
-  const name = $('#wel-name').value.replace(/\s+/g, ' ').trim().slice(0, 40);
+  let name = $('#wel-name').value.replace(/\s+/g, ' ').trim().slice(0, 40);
   const role = $('#welcome').dataset.role;
-  if (name.length < 2) { $('#wel-msg').textContent = 'Please tell us your name.'; $('#wel-name').focus(); return; }
+  if (role === 'admin' && !isAdmin() && $('#wel-admin').hidden) { welAdminFields(true); $('#wel-msg').textContent = ''; return; }
+  if (role === 'admin') name = isAdmin() ? state.member.name : (name || 'Admin');
+  if (role !== 'admin' && name.length < 2) { $('#wel-msg').textContent = 'Please tell us your name.'; $('#wel-name').focus(); return; }
   if (!ROLE_TRACK[role]) { $('#wel-msg').textContent = 'Please choose Musician, Singer or Admin.'; return; }
   if (role === 'admin' && !isAdmin()) {
     const email = $('#wel-email').value.trim(), password = $('#wel-pass').value;
@@ -138,8 +148,9 @@ async function saveWelcome(e) {
     try {
       const { data, error } = await db.auth.signInWithPassword({ email: email.includes('@') ? email : `${email.toLowerCase()}@${USERNAME_DOMAIN}`, password });
       if (error) throw new Error(/invalid/i.test(error.message) ? 'That email or password is not right.' : error.message);
-      const { data: m } = await db.from('wc_users').select('role').eq('user_id', data.user.id).maybeSingle();
+      const { data: m } = await db.from('wc_users').select('role,name').eq('user_id', data.user.id).maybeSingle();
       if (m?.role !== 'admin') { await db.auth.signOut({ scope: 'local' }); throw new Error('This account is not the admin of this app.'); }
+      name = m.name || name;
     } catch (err) { $('#wel-msg').textContent = err.message; $('#wel-go').disabled = false; return; }
     $('#wel-pass').value = '';
     lset('wc-device-name', name); lset('wc-device-role', 'admin');
@@ -476,7 +487,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-8';
+const APP_VERSION = '20261128-9';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -1759,7 +1770,7 @@ function wireStatic() {
     $$('#welcome .wel-role').forEach((x) => x.setAttribute('aria-checked', String(x === btn)));
     $('#wel-msg').textContent = '';
     welAdminFields();
-    if (btn.dataset.role === 'admin' && !isAdmin()) setTimeout(() => $('#wel-email').focus(), 50);
+    if (btn.dataset.role !== 'admin' && $('#wel-name').value.trim().length < 2) setTimeout(() => $('#wel-name').focus(), 50);
   }));
   $('#ss-select').addEventListener('change', (e) => {
     const slug = e.target.value; if (!slug) return;

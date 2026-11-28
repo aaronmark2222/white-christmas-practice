@@ -352,7 +352,7 @@ body.view-sync .song-select { display: none; }
   backdrop-filter: blur(22px) saturate(1.5); -webkit-backdrop-filter: blur(22px) saturate(1.5);
   opacity: 0; transform: translateY(18px); max-height: 0; overflow: hidden; padding-top: 0; padding-bottom: 0;
   transition: opacity .6s ease .15s, transform .6s cubic-bezier(.2,.8,.2,1) .15s, max-height .7s ease, padding .5s ease; }
-.welcome.ready .wel-card, .welcome.edit .wel-card { opacity: 1; transform: none; max-height: 720px; padding-top: 24px; padding-bottom: 24px; }
+.welcome.ready .wel-card, .welcome.edit .wel-card { opacity: 1; transform: none; max-height: 900px; padding-top: 24px; padding-bottom: 24px; }
 .wel-card h1 { margin: 0; font: 600 23px/1.2 var(--serif); text-align: center; }
 .wel-sub { margin: 0 0 6px; color: var(--muted); text-align: center; font-size: 14px; }
 .wel-label { font-size: 13px; font-weight: 600; color: var(--ink); margin-top: 4px; }
@@ -387,3 +387,5 @@ body.view-sync .song-select { display: none; }
 
 .wel-admin { display: grid; gap: 8px; }
 .wel-admin[hidden] { display: none !important; }
+.wel-admin-mode #wel-name { background: rgba(19,35,63,.05); color: var(--muted); border-style: dashed; cursor: not-allowed; }
+.wel-admin-mode label[for="wel-name"] { color: var(--muted); }
