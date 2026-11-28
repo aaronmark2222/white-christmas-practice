@@ -125,6 +125,36 @@ class WhiteChristmasSyncTests(unittest.TestCase):
         self.assertIn(t['intro'], prompts[2])                 # unmuted for its render
         self.assertNotIn('Intro Que +GUIDE', job.mix_notes['mixdown_tracks'])   # mixdown follows the set's mutes
 
+    def test_lyric_images(self):
+        import tempfile, hashlib
+        cs = self.m['whitechristmassync']
+        root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(root, 'Chord Chart'))
+        data = b'\x89PNG fake chart'
+        with open(os.path.join(root, 'Chord Chart', 'snow 1.png'), 'wb') as fh:
+            fh.write(data)
+        with open(os.path.join(os.path.dirname(root), 'secret.png'), 'wb') as fh:
+            fh.write(b'outside')
+        h = hashlib.sha1(data).hexdigest()
+        out = cs.scan_lyric_images(['Chord Chart/snow 1.png', 'Chord Chart/missing.png', '../secret.png', 'notes.txt'], root)['files']
+        self.assertEqual(out['Chord Chart/snow 1.png'], {'h': h, 'x': 'png', 'size': len(data)})
+        self.assertTrue(out['Chord Chart/missing.png']['missing'])
+        self.assertTrue(out['../secret.png']['missing'])            # never outside the Lyrics folder
+        self.assertTrue(out['notes.txt']['missing'])
+        calls = []
+        run = lambda args, **k: calls.append(args) or types.SimpleNamespace(returncode=0)
+        good = R2 + 'whitechristmas/lyric-images/' + h + '.png?X-Amz-Signature=x'
+        res = cs.upload_lyric_images([
+            {'h': h, 'p': 'Chord Chart/snow 1.png', 'put': good},
+            {'h': h, 'p': 'Chord Chart/snow 1.png', 'put': R2 + 'songs/' + h + '.png?X=1'},          # wrong place
+            {'h': '0' * 40, 'p': 'Chord Chart/snow 1.png', 'put': R2 + 'whitechristmas/lyric-images/' + '0' * 40 + '.png?X=1'},  # hash differs
+            {'h': h, 'p': '../secret.png', 'put': good},
+        ], root, run)
+        self.assertEqual(res['uploaded'], 1)
+        self.assertEqual(len(res['failed']), 3)
+        self.assertEqual(len(calls), 1)
+        self.assertIn('@' + os.path.realpath(os.path.join(root, 'Chord Chart', 'snow 1.png')), calls[0])
+
     def test_locator_moved(self):
         _, tracks = self._set()
         self.assertFalse(self._job(tracks, [Cue(3304, 'WHITE CHRISTMAS')]).plan()['ok'])

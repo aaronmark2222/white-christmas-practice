@@ -8,6 +8,10 @@
 //   { action: 'delete', song, element }                  -> removes a file (admin)
 //   { action: 'upload_batch', songs, elements }          -> 24 h PUT/DELETE links per song and track for the
 //                                                           WhiteChristmasSync exporter in Ableton (admin)
+//   { action: 'lyric_image_urls', images: [{h, x}] }     -> 12 h GET links for lyric / chord-chart images (anyone)
+//   { action: 'lyric_image_batch', images: [{h, x}] }    -> 24 h PUT links for the images R2 does not have yet
+//                                                           (admin; WhiteChristmasSync uploads them after Read set)
+// Lyric images are content-addressed (as TSP Work): whitechristmas/lyric-images/<sha1>.<ext>.
 // R2 keys come from this project's Edge Function secrets; the browser never sees them.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -17,6 +21,9 @@ const ALLOWED_ORIGINS = ['https://aaronmark2222.github.io', 'http://localhost:80
 const SLUG_RE = /^[a-z0-9-]{1,60}$/;
 const EXTS = ['m4a', 'mp3', 'wav'];
 const MIME: Record<string, string> = { m4a: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav' };
+const IMG_PREFIX = `${PREFIX}lyric-images/`;
+const IMG_HASH = /^[0-9a-f]{40}$/;
+const IMG_EXT = /^(?:png|jpg|gif|svg|webp)$/;
 
 function cors(origin: string | null) {
   const allow = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
@@ -108,6 +115,25 @@ Deno.serve(async (req) => {
     // the app; every action that changes files needs the admin's own sign-in (wc_is_admin).
     const body = await req.json().catch(() => ({}));
     const admin = async () => { const r = await db.rpc('wc_is_admin'); return !r.error && r.data === true; };
+
+    if (body.action === 'lyric_image_urls' || body.action === 'lyric_image_batch') {
+      const list = (Array.isArray(body.images) ? body.images : []).slice(0, 600)
+        .map((img: { h?: string; x?: string }) => ({ h: String(img?.h || '').toLowerCase(), x: String(img?.x || '').toLowerCase() }))
+        .filter((img: { h: string; x: string }) => IMG_HASH.test(img.h) && IMG_EXT.test(img.x));
+      if (body.action === 'lyric_image_urls') {
+        const urls: Record<string, string> = {};
+        for (const img of list) urls[img.h] = await presign('GET', `${IMG_PREFIX}${img.h}.${img.x}`, 12 * 3600);
+        return reply(200, { ok: true, urls });
+      }
+      if (!(await admin())) return reply(403, { ok: false, error: 'admin_only' });
+      const have = new Set((await listObjects(IMG_PREFIX)).map((obj) => obj.key));
+      const put: Record<string, string> = {};
+      for (const img of list) {
+        const key = `${IMG_PREFIX}${img.h}.${img.x}`;
+        if (!have.has(key)) put[img.h] = await presign('PUT', key, 86400);
+      }
+      return reply(200, { ok: true, put, have: list.length - Object.keys(put).length });
+    }
 
     if (body.action === 'list') {
       const songs: Record<string, Record<string, { bytes: number; modified: string; ext: string; key: string }>> = {};

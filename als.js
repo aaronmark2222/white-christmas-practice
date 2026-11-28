@@ -150,7 +150,10 @@ export function parseAlsXml(xml, DOMParserImpl = globalThis.DOMParser) {
   // ---- lyrics tracks (+LYRICS) and sections
   const lyricTracks = tracks.filter((t) => /\+LYRICS/i.test(t.name)).map((t) => {
     const label = titleCase(t.name.replace(/\[(tiny|small|medium|large|huge)\]/ig, '').split(/\s+\+/)[0].trim());
-    return { slug: slugify(label), label, color: hexColor(t.color), clips: t.clips };
+    // AbleSet options on the track name that matter here: [full] (images fill the box) and [scroll]
+    const attrs = {};
+    for (const m of t.name.matchAll(/\[([^\]]*)\]/g)) { const k = m[1].trim().toLowerCase(); if (k === 'full' || k === 'scroll') attrs[k] = true; }
+    return { slug: slugify(label), label, color: hexColor(t.color), clips: t.clips, attrs };
   });
   // Lyrics first, then Chords, then the rest in set order (Aaron: default track Lyrics, then Chords)
   const rank = (t) => (t.slug === 'lyrics' ? 0 : t.slug === 'chords' ? 1 : 2);
@@ -172,6 +175,7 @@ export function parseAlsXml(xml, DOMParserImpl = globalThis.DOMParser) {
       color: hexColor(found[0].color), tracks: found.map((t) => t.name) });
   }
 
+  const imagePaths = new Set();
   const inSong = (clips, a, b) => clips.filter((c) => !c.disabled && c.end > a + 1e-6 && c.start < b - 1e-6);
   const out = songs.map((s, position) => {
     const a = s.start, b = s.end;
@@ -188,9 +192,14 @@ export function parseAlsXml(xml, DOMParserImpl = globalThis.DOMParser) {
       const lines = [];
       for (const c of inSong(lt.clips, a, b)) {
         if (!c.name.trim()) continue;
-        lines.push({ t: sec(Math.max(a, c.start)), e: sec(Math.min(b, c.end)), text: c.name, c: hexColor(c.color) });
+        const line = { t: sec(Math.max(a, c.start)), e: sec(Math.min(b, c.end)), text: c.name, c: hexColor(c.color) };
+        // "[img:Chord Chart/snow 1.png]": a picture from the project's Lyrics folder (as AbleSet and TSP
+        // Work). Only the path is known here; WhiteChristmasSync adds its hash (h) and type (x) on Read set.
+        const img = /\[img:([^\]]+)\]/i.exec(c.name);
+        if (img) { line.img = { p: img[1].trim().replace(/\\/g, '/').replace(/^\/+/, '') }; imagePaths.add(line.img.p); }
+        lines.push(line);
       }
-      if (lines.length) lyrics.tracks.push({ slug: lt.slug, label: lt.label, color: lt.color, lines });
+      if (lines.length) lyrics.tracks.push({ slug: lt.slug, label: lt.label, color: lt.color, lines, ...(Object.keys(lt.attrs).length ? { attrs: lt.attrs } : {}) });
     }
     // keys: every "[Key:] [X]" marker on any +LYRICS track (starting key and key changes). The same
     // change is often marked on several tracks a beat apart; keep the first of each run of one key.
@@ -220,7 +229,7 @@ export function parseAlsXml(xml, DOMParserImpl = globalThis.DOMParser) {
     };
   });
   if (!out.length) warnings.push('No song locators found. Put a locator at the start of each song (and one called "SONG END" after the last).');
-  return { songs: out, elements, warnings };
+  return { songs: out, elements, warnings, images: [...imagePaths] };
 }
 
 export async function parseAlsFile(buf, DOMParserImpl) {

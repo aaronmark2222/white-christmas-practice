@@ -10,6 +10,8 @@ Safety rules (same as TSPWork's):
   * Exports run only while WHITE CHRISTMAS.als is the open set, render through Live's
     own Export dialog, put every solo/mute/loop back afterwards, never save the
     set, and upload only to the whitechristmas/ folder of the R2 bucket.
+  * 1.1: reads chord-chart / lyric images from the project's Lyrics folder (only inside it)
+    and uploads them to whitechristmas/lyric-images/<sha1>.<ext> after checking each hash.
 """
 import hashlib
 import json
@@ -34,7 +36,7 @@ from _Framework.ControlSurface import ControlSurface
 
 PORT = 47730
 TLS_PORT = 47731
-VERSION = '1.0'
+VERSION = '1.1'
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEBUG_LOG = os.path.join(HERE, 'requests.log')
 # The same 127.0.0.1 certificate TSPWork uses (copied next to this script on
@@ -55,6 +57,69 @@ SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU'
 AUTH_CACHE_SECONDS = 300
 AUTH_OFFLINE_GRACE_SECONDS = 24 * 3600
 TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}$')
+
+
+# ---- lyric images (1.1, 28 Nov 2026; ported from TSPWork's LyricImages / _upload_lyric_images)
+# "[img:Chord Chart/snow 1.png]" clips point into the project's Lyrics folder, where AbleSet
+# looks. On Read set the app asks for each file's SHA-1 (scan); on Save it sends 24 h PUT links
+# for the ones R2 does not have yet and this uploads them (content-addressed, never changed).
+LYRICS_ROOT = os.path.join(os.path.dirname(WC_ALS_PATH), 'Lyrics')
+IMG_EXT = ('png', 'jpg', 'jpeg', 'gif', 'svg', 'webp')
+IMG_TYPES = {'png': 'image/png', 'jpg': 'image/jpeg', 'gif': 'image/gif', 'svg': 'image/svg+xml', 'webp': 'image/webp'}
+LYRIC_IMG_URL_RE = re.compile(r'^https://[0-9a-f]{32}\.r2\.cloudflarestorage\.com/tsp-practice/whitechristmas/lyric-images/([0-9a-f]{40})\.(png|jpg|gif|svg|webp)\?[^\s"\'<>]+$')
+
+
+def _sha1_file(path):
+    h = hashlib.sha1()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def lyric_image_file(ref, root=None):
+    """The file an [img:...] path names, only inside the Lyrics folder; (full path, ext) or (None, None)."""
+    root = os.path.realpath(root or LYRICS_ROOT)
+    path = str(ref or '').strip().replace('\\', '/').lstrip('/')
+    ext = path.rsplit('.', 1)[-1].lower() if '.' in path else ''
+    full = os.path.realpath(os.path.join(root, path))
+    if not path or ext not in IMG_EXT or not full.startswith(root + os.sep) or not os.path.isfile(full):
+        return None, None
+    return full, ('jpg' if ext == 'jpeg' else ext)
+
+
+def scan_lyric_images(paths, root=None):
+    """{path: {'h', 'x', 'size'}} for every path found, {path: {'missing': True}} otherwise."""
+    out = {}
+    for ref in (paths if isinstance(paths, list) else [])[:600]:
+        ref = str(ref or '')[:300]
+        full, ext = lyric_image_file(ref, root)
+        out[ref] = {'h': _sha1_file(full), 'x': ext, 'size': os.path.getsize(full)} if full else {'missing': True}
+    return {'ok': True, 'root': root or LYRICS_ROOT, 'files': out}
+
+
+def upload_lyric_images(items, root=None, run=None):
+    """PUTs each image to its presigned link, after checking the link and the file's hash."""
+    if not isinstance(items, list) or len(items) > 600 or (run is None and subprocess is None):
+        return {'ok': False, 'error': 'invalid_items'}
+    run = run or subprocess.run
+    done, failed = 0, []
+    for item in items:
+        item = item if isinstance(item, dict) else {}
+        want = str(item.get('h', '')).lower()
+        url = str(item.get('put', ''))
+        m = LYRIC_IMG_URL_RE.match(url)
+        src, ext = lyric_image_file(item.get('p'), root)
+        if src is None or not m or m.group(1) != want or m.group(2) != ext or _sha1_file(src) != want:
+            failed.append(want[:12] or '?')
+            continue
+        res = run(['/usr/bin/curl', '-sS', '-f', '-m', '180', '-X', 'PUT', '-H', 'Content-Type: ' + IMG_TYPES.get(ext, 'application/octet-stream'),
+                   '--data-binary', '@' + src, url], capture_output=True, text=True, timeout=200)
+        if res.returncode == 0:
+            done += 1
+        else:
+            failed.append(want[:12])
+    return {'ok': True, 'uploaded': done, 'failed': failed}
 
 
 def links_ok(uploads):
@@ -368,7 +433,7 @@ class WhiteChristmasSync(ControlSurface):
                 if ':' in line:
                     k, v = line.split(':', 1)
                     headers[k.strip().lower()] = v.strip()
-            limit = 2 * 1024 * 1024 if path.startswith('/export') else 4096
+            limit = 2 * 1024 * 1024 if path.startswith(('/export', '/lyric-images')) else 4096
             try:
                 declared = int(headers.get('content-length', '0') or 0)
             except ValueError:
@@ -408,6 +473,10 @@ class WhiteChristmasSync(ControlSurface):
                 return self._reply(conn, 401, {'ok': False, 'error': why}, origin)
             if path.startswith('/export'):
                 return self._reply(conn, 200, self._export_request(path, payload), origin)
+            if path.startswith('/lyric-images/scan'):
+                return self._reply(conn, 200, scan_lyric_images(payload.get('paths')), origin)
+            if path.startswith('/lyric-images/upload'):
+                return self._reply(conn, 200, upload_lyric_images(payload.get('items')), origin)
             return self._reply(conn, 404, {'ok': False, 'error': 'not_found'}, origin)
         except Exception as err:
             self._debug('handler error: %r' % (err,))

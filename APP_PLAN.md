@@ -1,6 +1,6 @@
 # White Christmas Practice — App Plan (master document)
 
-_Last reconciled: **2026-11-28** (first build) · cache markers `app.js?v=20261128-9`, `styles.css?v=20261128-9`, `als.js?v=20261128-9`, `sw.js` (cache `wc-app-shell-v1`) · repo `main` = `gh-pages` · Supabase migrations `20261128114712_white_christmas_practice_init`, `20261128114736_white_christmas_practice_analytics`, `20261128114746_white_christmas_practice_open_access` · Edge Function `wc-audio` **v1** (verify_jwt off; deployed source = repo) · control surface **WhiteChristmasSync 1.0** (installed 28 Nov; files = repo, compared byte for byte) · based on Caroline Practice commit `904582e`._
+_Last reconciled: **2026-11-28** (first build) · cache markers `app.js?v=20261128-10`, `styles.css?v=20261128-10`, `als.js?v=20261128-10`, `sw.js` (cache `wc-app-shell-v1`) · repo `main` = `gh-pages` · Supabase migrations `20261128114712_white_christmas_practice_init`, `20261128114736_white_christmas_practice_analytics`, `20261128114746_white_christmas_practice_open_access` · Edge Function `wc-audio` **v2** (verify_jwt off; deployed source = repo) · control surface **WhiteChristmasSync 1.1** in the repo (1.0 installed on the Mac; 1.1 to be copied in and Live restarted) · based on Caroline Practice commit `904582e`._
 
 The single source of truth for resuming work on **White Christmas Practice**. Read sections 0–4 before changing anything. Live code and databases win over this file; this file wins over memory.
 
@@ -53,7 +53,7 @@ Sync page (Aaron's Mac) ── https://127.0.0.1:47731 / http://127.0.0.1:47730 
 | Ableton project | `/Users/aaron/Desktop/WHITE CHRISTMAS Project/WHITE CHRISTMAS.als` (Aaron saves it; the app never writes it) |
 | Export folder | `~/Desktop/WHITE CHRISTMAS Exports` |
 | Supabase | `hzvfrvjuqvmkeqbrgmqu`; publishable key in `app.js` (public by design) |
-| Edge Function | `wc-audio`, verify_jwt **off**: `list`, `urls {song}` (anyone); `upload`, `finalize`, `delete`, `upload_batch` (admin: caller's JWT must pass `wc_is_admin`) |
+| Edge Function | `wc-audio`, verify_jwt **off**: `list`, `urls {song}`, `lyric_image_urls {images}` (anyone); `lyric_image_batch` (admin: PUT links for images R2 lacks); `upload`, `finalize`, `delete`, `upload_batch` (admin: caller's JWT must pass `wc_is_admin`) |
 | WhiteChristmasSync | `~/Music/Ableton/User Library/Remote Scripts/WhiteChristmasSync/` (`__init__.py`, `whitechristmassync.py`, `exporter.py`, plus `whitechristmassync-localhost.crt/.key` = copies of CarolineSync's trusted 127.0.0.1 certificate, never committed). HTTP 47730, HTTPS 47731. Admin token checked with `rpc/wc_is_admin`; exports only while `WHITE CHRISTMAS.als` is open and Live is stopped; uploads only to `whitechristmas/` |
 | R2 keys | `whitechristmas/<song-slug>/<track-slug>.<m4a|mp3|wav>` |
 | Admin | Aaron, `aaronmark2222@gmail.com` (TSP Work login), row in `wc_users` role `admin` |
@@ -98,6 +98,7 @@ Same tables as Caroline (`cp_` → `wc_`), plus open access:
 - **Lyrics track by role:** every visit starts on the device's default track (Musician → Chords; Singer/Admin → Lyrics); a track picked during the visit is kept for that visit only (`sessionStorage wc-ly-track`). Changing the role in Edit name resets it.
 - **Update toast (as TSP Work):** every 3 minutes, 8 s after opening and when the app comes back to the screen, `checkForUpdate()` fetches `index.html` and compares its `app.js?v=` with `APP_VERSION`; if newer, a pill at the top offers **Update** (refreshes the cached files, then reloads; never reloads by itself) or **Later** (30 min).
 - **Mixer button:** a small three-fader glyph (SVG) instead of the 🎚 emoji.
+- **Chord charts / image lyrics (Aaron, 28 Nov; ported from TSP Work's lyric images + sheet tracks):** a +LYRICS track (e.g. **Chord Chart**) whose MIDI clips are named `[img:<path>]` points at pictures in `WHITE CHRISTMAS Project/Lyrics/`. Read set (MacBook): `als.js` records `line.img = {p}` and the list of paths; the app asks **WhiteChristmasSync 1.1** `/lyric-images/scan` for each file's SHA-1 (only inside the Lyrics folder) and stores `{p, h, x}` on the line; missing files are listed as warnings. Save: `wc-audio lyric_image_batch` gives 24 h PUT links for images R2 lacks and the bridge's `/lyric-images/upload` PUTs them (link and hash checked) to `whitechristmas/lyric-images/<sha1>.<ext>`. Display: a track with images (or `[full]`, or "sheet"/"chart" in its name) is a **sheet stage** as in TSP/AbleSet: one list of section pill · count dots · page, the current item centred, each page as tall as the box (`--ly-box-h`) and filling it (contain), next/previous pages faded; `[scroll]` pages scroll top→bottom while their clip plays; full screen = the page fills the screen. Images come via 12 h signed links, are kept in Cache Storage `wc-lyric-images-v1` (offline after first view; the song's images are fetched when it opens; Save everything fetches all). Images in an ordinary lyrics track show as a box in the line. No lyrics editing (Aaron: not needed). Images change only through the .als + Lyrics folder and Read set.
 - Everything else (offline audio, rooms with self-healing, analytics queue, usage report, manual upload, exporter UI) is Caroline's code with `cp` → `wc`.
 
 ## 7. The Ableton set (read 28 Nov 2026)
@@ -126,6 +127,8 @@ Issues seen: White Christmas has **no Intro Que clip inside its range** (3300–
 - **2026-11-28:** Built from Caroline Practice `904582e`. Shared backend with `wc_` prefix, R2 `whitechristmas/`, own control surface on ports 47730/47731. **Aaron: no sign-in at all for performers** ("just join and practice"); a shared performer login was dropped before it was created. Only Aaron signs in, for Ableton Sync.
 
 ## 12. Changelog
+
+- **2026-11-28 (night):** Chord-chart image tracks from the Lyrics folder (TSP Work's lyric images and sheet stage): reader, WhiteChristmasSync 1.1 scan/upload, wc-audio v2 image links, stage display, offline caching. Tested: bridge unit tests (scan, path escape, link/hash checks), headless stage on phone/desktop/full screen.
 
 - **2026-11-28 (night):** Admin on the welcome card: name field greyed out; Sign in first, then the email and password appear.
 

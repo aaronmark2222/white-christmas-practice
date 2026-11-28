@@ -5,7 +5,7 @@
 // plays and the others follow. The admin (Aaron) has an Ableton Sync page that reads the
 // .als (songs from locators, +LYRICS tracks, SECTIONS) and uploads the exported audio to R2.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.52.0';
-import { parseAlsFile } from './als.js?v=20261128-9';
+import { parseAlsFile } from './als.js?v=20261128-10';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -410,6 +410,9 @@ function offlineUpdates() {
 }
 async function offlineDownload(slugs, { everything, onlyUpdates } = {}) {
   if (offline.job || !offlineSupported()) return;
+  // chord-chart / lyric images of every song are small: always saved along with the audio
+  const imgs = state.songs.flatMap((x) => lyricImagesOf(x.lyrics));
+  imgs.forEach((img, i) => setTimeout(() => lyricImageUrl(img.h, img.x, imgs).catch(() => {}), i * 80));
   const job = { done: 0, total: 0, bytes: 0, totalBytes: 0, failed: 0, current: '', cancelled: false };
   offline.job = job;
   const plan = [];
@@ -487,7 +490,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-9';
+const APP_VERSION = '20261128-10';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -1288,14 +1291,156 @@ function lyricsDots(box, t) {
     row.classList.toggle('gone', phase !== 'live');
   });
 }
+// ---- Lyric / chord-chart images, as TSP Work (24 Nov 2026, ported 28 Nov). Stored once per file
+// in R2 as whitechristmas/lyric-images/<sha1>.<ext> (WhiteChristmasSync uploads them from the
+// project's Lyrics folder on Read set). A file never changes, so each one is kept on the device
+// (Cache Storage) after its first view and works offline from then on.
+const LYRIC_IMG_CACHE = 'wc-lyric-images-v1';
+const LYRIC_IMG_TYPES = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', svg: 'image/svg+xml', webp: 'image/webp' };
+const lyricImages = { urls: new Map(), loading: new Map(), signed: new Map() };
+const lyricImageCacheKey = (h) => `https://wc-offline.local/lyric-image/${h}`;
+async function lyricImageSign(list) {
+  const want = list.filter((img) => !lyricImages.signed.has(img.h) || lyricImages.signed.get(img.h).until < Date.now());
+  if (!want.length) return;
+  const data = await fn({ action: 'lyric_image_urls', images: want.map((img) => ({ h: img.h, x: img.x || 'png' })) });
+  for (const [h, url] of Object.entries(data.urls || {})) lyricImages.signed.set(h, { url, until: Date.now() + 11 * 3600 * 1000 });
+}
+// A blob: URL for one image (memory, then the device, then R2).
+async function lyricImageUrl(h, x = 'png', batch = null) {
+  if (lyricImages.urls.has(h)) return lyricImages.urls.get(h);
+  if (lyricImages.loading.has(h)) return lyricImages.loading.get(h);
+  const job = (async () => {
+    let blob = null;
+    try { const hit = await (await caches.open(LYRIC_IMG_CACHE)).match(lyricImageCacheKey(h)); if (hit) blob = await hit.blob(); } catch { /* no cache */ }
+    if (!blob) {
+      await lyricImageSign(batch || [{ h, x }]);
+      const signed = lyricImages.signed.get(h);
+      if (!signed) throw new Error('not uploaded yet');
+      const res = await fetch(signed.url);
+      if (!res.ok) throw new Error(res.status === 404 ? 'not uploaded yet' : `download failed (${res.status})`);
+      blob = new Blob([await res.arrayBuffer()], { type: LYRIC_IMG_TYPES[x] || 'image/png' });
+      try { await (await caches.open(LYRIC_IMG_CACHE)).put(lyricImageCacheKey(h), new Response(blob, { headers: { 'Content-Type': blob.type } })); } catch { /* storage full: still shown */ }
+    } else if (!blob.type) blob = new Blob([blob], { type: LYRIC_IMG_TYPES[x] || 'image/png' });
+    const url = URL.createObjectURL(blob);
+    lyricImages.urls.set(h, url);
+    return url;
+  })();
+  lyricImages.loading.set(h, job);
+  try { return await job; } finally { lyricImages.loading.delete(h); }
+}
+function lyricImagesOf(lyrics) {
+  const seen = new Map();
+  for (const track of lyrics?.tracks || []) for (const line of track.lines || []) if (line.img?.h) seen.set(line.img.h, { h: line.img.h, x: line.img.x || 'png' });
+  return [...seen.values()];
+}
+// Fills every image placeholder under root; fetches the song's other images too, so the
+// charts are on the device before they are needed.
+function lyricImagesHydrate(root) {
+  const all = lyricImagesOf(state.song?.lyrics);
+  for (const el of root?.querySelectorAll('img[data-lyimg]') || []) {
+    if (el.src) continue;
+    lyricImageUrl(el.dataset.lyimg, el.dataset.lyimgX || 'png', all).then((url) => { el.src = url; el.closest('.ly-img-box, .ly-stage-page')?.classList.add('loaded'); }).catch((err) => {
+      const box = el.closest('.ly-img-box, .ly-stage-page');
+      if (box) { box.classList.add('ly-img-missing'); box.insertAdjacentHTML('beforeend', `<span>${esc(el.alt || 'Image')}: ${esc(err.message || 'not available')}</span>`); }
+    });
+  }
+  all.forEach((img, i) => setTimeout(() => lyricImageUrl(img.h, img.x, all).catch(() => {}), 400 + i * 60));
+}
+const imgMissingHtml = (p) => `<div class="ly-img-missing"><span>Image not found: ${esc(p || '')}</span><small>Put it in the project's Lyrics folder, then Read set on the MacBook.</small></div>`;
+function lyricImageHtml(line) {
+  const img = line.img;
+  if (!img?.h) return `<div class="ly-img-box">${imgMissingHtml(img?.p)}</div>`;
+  return `<div class="ly-img-box"><img alt="${esc(img.p || '')}" data-lyimg="${esc(img.h)}" data-lyimg-x="${esc(img.x || 'png')}" draggable="false"></div>`;
+}
+// A track of pictures (e.g. "Chord Chart +LYRICS"), shown like AbleSet (TSP Work's sheet tracks):
+// one continuous list - section name · count dots · page - scrolled so the current item sits in
+// the middle of the box; a page is as tall as the box and fills it, never stretched or cropped.
+function lyricsIsSheetTrack(track) {
+  if (!track) return false;
+  return !!track.attrs?.full || /sheet|chart/i.test(track.label || '') || (track.lines || []).some((line) => line.img || /\[img:/i.test(line.text || ''));
+}
+function lyricsStageItems(song, track) {
+  const lines = (track?.lines || []).map((line, i) => ({ line, i })).sort((a, b) => a.line.t - b.line.t);
+  const sections = (song.lyrics?.sections || []).slice().sort((a, b) => a.t - b.t);
+  const duration = Number(song.duration_seconds) || songDuration() || 0;
+  const items = [];
+  const emit = (group, start, end) => {
+    let cursor = start;
+    for (const { line, i } of group) {
+      if (lyricsDotCount(cursor, line.t)) items.push({ type: 'dots', t: cursor, t1: line.t });
+      items.push({ type: 'page', t: line.t, e: line.e, i, line });
+      cursor = Math.max(cursor, Number(line.e));
+    }
+    if (lyricsDotCount(cursor, end)) items.push({ type: 'dots', t: cursor, t1: end });
+  };
+  const inRange = (a, b) => lines.filter(({ line }) => line.t >= a - 0.05 && line.t < b - 0.05);
+  if (!sections.length) { emit(lines, 0, duration); return items; }
+  if (sections[0].t > 0.05) emit(inRange(-Infinity, sections[0].t), 0, sections[0].t);
+  sections.forEach((sec, k) => {
+    const end = sections[k + 1]?.t ?? duration;
+    items.push({ type: 'section', t: sec.t, name: sec.name, c: sec.c });
+    emit(inRange(sec.t, end), sec.t, end);
+  });
+  return items;
+}
+function lyricsStageHtml(song, track) {
+  const scrollAll = !!track?.attrs?.scroll;
+  return `<div class="ly-stage-list">${lyricsStageItems(song, track).map((it, k) => {
+    if (it.type === 'section') return `<div class="ly-stage-item ly-stage-sec" data-stage-item="${k}" data-t="${it.t}"><span class="ly-stage-section" style="--sec-color:${/^#[0-9a-f]{6}$/i.test(it.c || '') ? it.c : '#2f4f7a'}">${esc(it.name)}</span></div>`;
+    if (it.type === 'dots') return `<div class="ly-stage-item ly-stage-gaprow" data-stage-item="${k}" data-t="${it.t}"><div class="ly-dots ly-stage-dots" data-t="${it.t}" data-t1="${it.t1}">${'<span class="ly-dot"></span>'.repeat(lyricsDotCount(it.t, it.t1))}</div></div>`;
+    const img = it.line.img;
+    const scroll = scrollAll || /\[\s*scroll\s*\]/i.test(it.line.text || '');
+    const body = img
+      ? (img.h ? `<img data-lyimg="${esc(img.h)}" data-lyimg-x="${esc(img.x || 'png')}" alt="${esc(img.p || '')}" draggable="false">` : imgMissingHtml(img.p))
+      : `<div class="ly-stage-text">${lyricLineHtml(it.line.text)}</div>`;
+    return `<div class="ly-stage-item ly-stage-page${scroll ? ' ly-stage-scroll' : ''}" data-stage-item="${k}" data-t="${it.t}" data-e="${it.e}">${body}</div>`;
+  }).join('')}</div>`;
+}
+function lyricsStageTick(box, t, force) {
+  lyricsDots(box, t);
+  const items = box._stageEls || [];
+  if (!items.length) return;
+  // What is current: the page playing, else the dots of the gap we are in, else the last thing that
+  // has started (or the first, before the song).
+  let cur = items.find((el) => el.classList.contains('ly-stage-page') && Number(el.dataset.t) <= t + 0.05 && t < Number(el.dataset.e));
+  if (!cur) cur = items.find((el) => { const d = el.querySelector('.ly-stage-dots'); return d && Number(d.dataset.t) <= t + 0.05 && t < Number(d.dataset.t1) - 0.05; });
+  if (!cur) cur = [...items].reverse().find((el) => Number(el.dataset.t) <= t + 0.05) || items[0];
+  const k = Number(cur.dataset.stageItem);
+  if (force || box.dataset.stageCur !== String(k)) {
+    box.dataset.stageCur = String(k);
+    items.forEach((el, j) => { el.classList.toggle('current', j === k); el.classList.toggle('past', j < k); el.classList.toggle('next', j > k); });
+    scrollLyricsTo(cur, { center: true });
+  }
+  // [scroll] pages run from their top to their bottom while the clip plays.
+  if (cur.classList.contains('ly-stage-scroll') && cur.classList.contains('ly-stage-page') && Date.now() - lyTouchedAt > 4000) {
+    const sc = $('#lyrics-scroll');
+    const p = Math.max(0, Math.min(1, (t - Number(cur.dataset.t)) / Math.max(0.05, Number(cur.dataset.e) - Number(cur.dataset.t))));
+    const top = cur.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+    const goal = Math.round(top + p * Math.max(0, cur.offsetHeight - sc.clientHeight));
+    if (Math.abs(sc.scrollTop - goal) > 1) { cancelAnimationFrame(lyScrollAnim); sc.scrollTop = goal; }
+  }
+}
+
 function renderLyrics() {
   const song = state.song, box = $('#lyrics');
   const tracks = (song?.lyrics?.tracks || []).filter((t) => t.lines?.length);
   const cur = lyricsTrackChoice(song);
   $('#ly-tracks').innerHTML = tracks.map((t) => `<button class="ly-chip ${t === cur ? 'active' : ''}" data-ly="${esc(t.slug)}"><i style="background:${esc(t.color || '#888')}"></i>${esc(t.label)}</button>`).join('');
   lyLines = []; lySections = []; lyCurrent = -1; lyCurrentSec = -1;
-  box.className = `lyrics ly-track-${cur?.slug || 'none'}`;
+  const stage = !!song && lyricsIsSheetTrack(cur);
+  box.className = `lyrics ly-track-${cur?.slug || 'none'}${stage ? ' ly-sheet-stage' : ''}`;
+  box._stageEls = null; box.dataset.stageCur = '';
   if (!song) { box.innerHTML = '<div class="ly-empty">Choose a song.</div>'; return; }
+  if (stage) {
+    box.innerHTML = lyricsStageHtml(song, cur);
+    box._lineEls = []; box._secEls = [];
+    box._stageEls = $$('[data-stage-item]', box);
+    lyricsFit();
+    $('#lyrics-scroll').scrollTop = 0;
+    lyricsJumpScroll = true;
+    lyricImagesHydrate(box);
+    return;
+  }
   // Sections and lines merged by time. A line goes under the section holding most of its clip;
   // [>] in the clip forces it under the later section, [<] under the earlier one.
   const items = [];
@@ -1331,7 +1476,10 @@ function renderLyrics() {
     else {
       const meta = lyricLineMeta(it.text);
       const ink = meta.color || lyricInk(it.c);
-      html += `<div class="ly-line" data-i="${it.i}" data-t="${it.t}"${ink ? ` style="--ly-ink:${ink}"` : ''}>${lyricLineHtml(it.text)}</div>`;
+      const line = lines[it.i];
+      html += line?.img
+        ? `<div class="ly-line ly-img-line" data-i="${it.i}" data-t="${it.t}">${lyricImageHtml(line)}</div>`
+        : `<div class="ly-line" data-i="${it.i}" data-t="${it.t}"${ink ? ` style="--ly-ink:${ink}"` : ''}>${lyricLineHtml(it.text)}</div>`;
     }
   }
   if (!lines.length && !sections.length) html += '<div class="ly-empty">No lyrics for this song.</div>';
@@ -1340,9 +1488,11 @@ function renderLyrics() {
   box._secEls = sections.map((_, k) => box.querySelector(`.ly-section[data-s="${k}"]`));
   $('#lyrics-scroll').scrollTop = 0;
   lyricsJumpScroll = true;
+  lyricImagesHydrate(box);
 }
 function lyricsUpdate(pos) {
   const box = $('#lyrics'); const els = box._lineEls || [];
+  if (box._stageEls) { lyricsStageTick(box, pos, lyricsJumpScroll); lyricsJumpScroll = false; return; }
   lyricsDots(box, pos);
   let idx = -1;
   for (let i = 0; i < lyLines.length; i++) { if (lyLines[i].t <= pos + 0.05) idx = i; else break; }
@@ -1368,12 +1518,13 @@ let lyUpdateNext = -1, lyScrollAnim = null;
 // Puts a line about a third of the way down the lyrics box (same as TSP Work).
 // Measured with getBoundingClientRect so it is right whatever the page layout,
 // zoom or device; only the lyrics box scrolls, never the page.
-function scrollLyricsTo(el) {
+function scrollLyricsTo(el, place) {
   const instant = lyricsJumpScroll;
   if (!instant && Date.now() - lyTouchedAt < 4000) return;   // the reader scrolled by hand: wait 4 s
   const sc = $('#lyrics-scroll');
   if (!sc || !sc.clientHeight) return;
-  const top = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - sc.clientHeight * 0.35;
+  const at = el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+  const top = place?.center ? at + el.offsetHeight / 2 - sc.clientHeight / 2 : at - sc.clientHeight * 0.35;
   const goal = Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, Math.round(top)));
   if (Math.abs(sc.scrollTop - goal) < 2) return;
   cancelAnimationFrame(lyScrollAnim);
@@ -1409,7 +1560,10 @@ function lyricsFit() {
     h = Math.round(Math.max(260, window.innerHeight - barH - 12 - topInPage));
   }
   if (Math.abs(sc.offsetHeight - h) > 2) sc.style.height = `${h}px`;
-  const padTop = `${Math.round(h * 0.18)}px`, padBottom = `${Math.round(h * 0.62)}px`;
+  const boxH = sc.clientHeight;
+  if (boxH && sc._lyBoxH !== boxH) { sc._lyBoxH = boxH; sc.style.setProperty('--ly-box-h', `${boxH}px`); lyricsJumpScroll = true; }
+  const stage = box.classList.contains('ly-sheet-stage');
+  const padTop = stage ? '0px' : `${Math.round(h * 0.18)}px`, padBottom = stage ? '0px' : `${Math.round(h * 0.62)}px`;
   if (box.style.paddingTop !== padTop) box.style.paddingTop = padTop;
   if (box.style.paddingBottom !== padBottom) box.style.paddingBottom = padBottom;
 }
@@ -1983,6 +2137,7 @@ async function readAls(file) {
   try {
     const parsed = await parseAlsFile(await file.arrayBuffer());
     sync.parsed = parsed; sync.alsName = file.name;
+    if (parsed.images?.length) { p.innerHTML = `<p>Reading ${parsed.images.length} image${parsed.images.length === 1 ? '' : 's'} from the project's Lyrics folder…</p>`; await resolveLyricImages(parsed); }
     const old = new Set(state.songs.map((s) => s.slug));
     const neu = new Set(parsed.songs.map((s) => s.slug));
     const removed = state.songs.filter((s) => !neu.has(s.slug));
@@ -1990,14 +2145,56 @@ async function readAls(file) {
       <b>${esc(file.name)}</b>: ${parsed.songs.length} song${parsed.songs.length === 1 ? '' : 's'} · ${parsed.elements.length - 1} audio tracks
       <ul class="small">${parsed.songs.map((s) => `<li>${esc(s.name)} — ${fmt(s.duration_seconds)} · ${s.lyrics.tracks.length} lyrics tracks · ${s.lyrics.sections.length} sections ${old.has(s.slug) ? '' : '<span class="ok">(new)</span>'}</li>`).join('')}</ul>
       ${removed.length ? `<p class="warnc small">Not in the set any more (will be hidden): ${removed.map((s) => esc(s.name)).join(', ')}</p>` : ''}
+      ${parsed.imageNote ? `<p class="ok small">${esc(parsed.imageNote)}</p>` : ''}
       ${parsed.warnings.map((w) => `<p class="warnc small">⚠ ${esc(w)}</p>`).join('')}
       <div class="row"><button class="btn primary" id="als-save">Save to the app</button></div></div>`;
   } catch (e) { p.innerHTML = `<p class="badc">Could not read that file: ${esc(e.message)}</p>`; }
 }
 
+// [img:...] clips: WhiteChristmasSync (on the MacBook, inside Live) reads each file in the project's
+// Lyrics folder and gives its SHA-1; the lines get {p, h, x}. Missing files are listed as warnings.
+async function resolveLyricImages(parsed) {
+  const r = await bridgeCall('/lyric-images/scan', { paths: parsed.images }, 120000).catch((e) => ({ ok: false, error: String(e.message || e) }));
+  if (!r?.ok) {
+    parsed.warnings.push(r?.error === 'not_running'
+      ? 'Chord chart images: WhiteChristmasSync isn\'t answering, so the images were not read. Open Ableton with the White Christmas set (WhiteChristmasSync 1.1 in a Control Surface slot) and read the set again.'
+      : `Chord chart images could not be read (${r?.error || 'no answer'}). ${/not_found/.test(r?.error || '') ? 'WhiteChristmasSync 1.1 is needed: restart Live after updating it.' : ''}`);
+    parsed.imageFiles = null;
+    return;
+  }
+  parsed.imageFiles = {};
+  const missing = [];
+  for (const s of parsed.songs) for (const t of s.lyrics.tracks) for (const line of t.lines) {
+    if (!line.img) continue;
+    const f = r.files[line.img.p];
+    if (f && !f.missing) { line.img = { p: line.img.p, h: f.h, x: f.x }; parsed.imageFiles[f.h] = { p: line.img.p, x: f.x }; }
+    else missing.push(`${line.img.p} (${s.name})`);
+  }
+  if (missing.length) parsed.warnings.push(`Not in the project's Lyrics folder (nothing shows there): ${[...new Set(missing)].slice(0, 12).join(', ')}${missing.length > 12 ? '…' : ''}`);
+  parsed.imageNote = `${Object.keys(parsed.imageFiles).length} chart image${Object.keys(parsed.imageFiles).length === 1 ? '' : 's'} found.`;
+}
+// On Save: images R2 doesn't have yet are uploaded by WhiteChristmasSync (24 h PUT links).
+async function uploadLyricImages(parsed) {
+  const files = Object.entries(parsed.imageFiles || {}).map(([h, f]) => ({ h, x: f.x, p: f.p }));
+  if (!files.length) return '';
+  const data = await fn({ action: 'lyric_image_batch', images: files.map((f) => ({ h: f.h, x: f.x })) });
+  const items = files.filter((f) => data.put?.[f.h]).map((f) => ({ h: f.h, p: f.p, put: data.put[f.h] }));
+  if (!items.length) return '';
+  const out = await bridgeCall('/lyric-images/upload', { items }, 10 * 60 * 1000);
+  if (!out?.ok) throw new Error(out?.error || 'WhiteChristmasSync could not upload them');
+  anaEvent('upload', { images: out.uploaded, failed: out.failed?.length || 0 }, null);
+  return out.failed?.length ? `${out.failed.length} image(s) could not be uploaded; read the set and save again.` : `${out.uploaded} new image${out.uploaded === 1 ? '' : 's'} uploaded.`;
+}
+
 async function saveAls() {
   const parsed = sync.parsed; if (!parsed) return;
   const btn = $('#als-save'); btn.disabled = true; btn.textContent = 'Saving…';
+  let imgNote = '';
+  if (parsed.imageFiles) {
+    btn.textContent = 'Uploading images…';
+    try { imgNote = await uploadLyricImages(parsed); } catch (e) { imgNote = `Images not uploaded: ${e.message}. Read the set and save again.`; }
+    btn.textContent = 'Saving…';
+  }
   const rows = parsed.songs.map((s) => ({ ...s, hidden: false, updated_at: new Date().toISOString() }));
   const { error } = await db.from('wc_songs').upsert(rows, { onConflict: 'slug' });
   if (error) { toast(`Save failed: ${error.message}`); btn.disabled = false; btn.textContent = 'Save to the app'; return; }
@@ -2008,7 +2205,7 @@ async function saveAls() {
   sync.parsed = null;
   await loadData();
   if (state.song) { state.song = state.songs.find((s) => s.slug === state.song.slug) || null; renderLyrics(); }
-  toast('Saved. Every device sees the new lyrics next time it opens the song.');
+  toast(`Saved. Every device sees the new lyrics next time it opens the song.${imgNote ? ' ' + imgNote : ''}`, imgNote ? 6000 : 3200);
   renderSync();
 }
 
@@ -2093,12 +2290,12 @@ async function bridgeProbe(render) {
   if (render) renderExportCard();
   return status;
 }
-async function bridgeCall(path, body) {
+async function bridgeCall(path, body, ms = 30000) {
   const token = async (refresh) => { try { const { data } = refresh ? await db.auth.refreshSession() : await db.auth.getSession(); return data?.session?.access_token; } catch { return null; } };
   if (!exp.base) await bridgeProbe();
   if (!exp.base) return { ok: false, error: 'not_running' };
-  let r = await bridgeFetch(exp.base, path, { ...body, _auth: await token(false) }, 30000);
-  if (r && ['auth_required', 'not_admin'].includes(r.error)) r = await bridgeFetch(exp.base, path, { ...body, _auth: await token(true) }, 30000);
+  let r = await bridgeFetch(exp.base, path, { ...body, _auth: await token(false) }, ms);
+  if (r && ['auth_required', 'not_admin'].includes(r.error)) r = await bridgeFetch(exp.base, path, { ...body, _auth: await token(true) }, ms);
   return r;
 }
 function bridgeWatch() {
