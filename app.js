@@ -5,7 +5,7 @@
 // plays and the others follow. The admin (Aaron) has an Ableton Sync page that reads the
 // .als (songs from locators, +LYRICS tracks, SECTIONS) and uploads the exported audio to R2.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.52.0';
-import { parseAlsFile } from './als.js?v=20261128-14';
+import { parseAlsFile } from './als.js?v=20261128-15';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -676,7 +676,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-14';
+const APP_VERSION = '20261128-15';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -2445,7 +2445,8 @@ async function renderUsage() {
     <h3>By day</h3><table class="tbl"><thead><tr><th>Day</th><th>Sessions</th><th>Devices</th><th>App open</th><th>Practice</th><th>Plays</th></tr></thead><tbody>
     ${(daily.data || []).map((d) => `<tr><td>${esc(new Date(d.day + 'T00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }))}</td><td>${d.sessions}</td><td>${d.devices}</td><td>${minutes(d.active_minutes)}</td><td>${minutes(d.practice_minutes)}</td><td>${d.plays}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing yet.</td></tr>'}</tbody></table>
     <h3>By person</h3><table class="tbl"><thead><tr><th>Person</th><th>Devices</th><th>Sessions</th><th>App open</th><th>Practice</th><th>Songs</th><th>Last seen</th></tr></thead><tbody>
-    ${(persons.data || []).map((x) => `<tr><td><b>${esc(x.name)}</b><br><span class="muted small">${esc(x.role === 'musician' ? 'Musician' : x.role === 'singer' ? 'Singer' : x.role)}</span></td><td>${x.devices}</td><td>${x.sessions}</td><td>${minutes(x.active_minutes)}</td><td>${minutes(x.practice_minutes)}</td><td>${x.songs}</td><td class="small">${x.last_seen ? esc(when(x.last_seen)) : '—'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted small">No one yet.</td></tr>'}</tbody></table>
+    ${(persons.data || []).filter((x) => x.sessions > 0).map((x) => `<tr><td><b>${esc(x.name)}</b><br><span class="muted small">${esc(x.role === 'musician' ? 'Musician' : x.role === 'singer' ? 'Singer' : x.role)}</span></td><td>${x.devices}</td><td>${x.sessions}</td><td>${minutes(x.active_minutes)}</td><td>${minutes(x.practice_minutes)}</td><td>${x.songs}</td><td class="small">${x.last_seen ? esc(when(x.last_seen)) : '—'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted small">No one yet.</td></tr>'}</tbody></table>
+    ${(() => { const waiting = (persons.data || []).filter((x) => !x.sessions).map((x) => x.name); return waiting.length ? `<p class="muted small">Not opened the app yet: ${waiting.map(esc).join(', ')}.</p>` : ''; })()}
     <h3>By song</h3><table class="tbl"><thead><tr><th>Song</th><th>Plays</th><th>To the end</th><th>Practice</th><th>Mixdown / Multitrack / Room</th><th>Devices</th></tr></thead><tbody>
     ${(songs.data || []).map((x) => `<tr><td><b>${esc(usageSongName(x.song_slug))}</b></td><td>${x.plays}</td><td>${x.played_to_end}</td><td>${minutes(x.practice_minutes)}</td><td class="small">${minutes(x.mixdown_minutes)} / ${minutes(x.multitrack_minutes)} / ${minutes(x.room_minutes)}</td><td>${x.devices}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing yet.</td></tr>'}</tbody></table>
     <h3>By device</h3><table class="tbl"><thead><tr><th>Device</th><th>Sessions</th><th>App open</th><th>Practice</th><th>Errors</th><th>Last seen</th></tr></thead><tbody>
