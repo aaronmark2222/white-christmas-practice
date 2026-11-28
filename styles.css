@@ -113,7 +113,7 @@ main { padding: 16px 16px calc(var(--tp-h) + 30px + env(safe-area-inset-bottom))
 /* lyrics: NO theme (Aaron, 28 Nov): the plain AbleSet look, exactly as TSP Work draws it
    (TSP styles.css "Lyrics in the AbleSet look"), on a near-black box. Colours come from the set. */
 .lyrics-card { padding: 0; overflow: hidden; color: #fff; background: #0b0b0c; border: 1px solid #1f1f22; box-shadow: 0 12px 32px rgba(0,0,0,.25); backdrop-filter: none; -webkit-backdrop-filter: none;
-  font-family: "Ableton Sans", -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif; }
+  font-family: "Ableton Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
 .lyrics-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: #141416; border-bottom: 1px solid #242428; }
 .ly-tracks { flex: 1; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(90deg, #000 90%, transparent); -webkit-mask-image: linear-gradient(90deg, #000 90%, transparent); }
 .ly-tracks::-webkit-scrollbar { display: none; }
@@ -222,6 +222,8 @@ body.following .tp-modes, body.following #tp-mixer { display: none; }
 .mx-name { font-size: 14px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mx-name small { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
 .mx-on, .mx-solo { height: 34px; border-radius: 9px; border: 1px solid var(--line); background: #fff; font-size: 12px; font-weight: 700; color: var(--muted); }
+/* Fill their column with no browser padding, text centred both ways (Safari pushed "Off" off-centre). */
+.mx-on, .mx-solo { width: 100%; min-width: 0; padding: 0; margin: 0; display: grid; place-items: center; line-height: 1; white-space: nowrap; letter-spacing: 0; -webkit-appearance: none; appearance: none; }
 .mx-on.lit { background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #1d1404; border-color: transparent; }
 .mx-solo.lit { background: #2f74c8; color: #fff; border-color: transparent; }
 .mx-fader { width: 100%; accent-color: var(--ink); }
@@ -332,7 +334,7 @@ body.view-sync .song-select { display: none; }
 .wc-dark .wc-label { color: #8d96a8; }
 .wc-ly-title { display: inline-block; padding: 4px 8px; border-radius: 6px; background: #1c1f26; color: #8d96a8; font-size: 10px; font-weight: 600; letter-spacing: .02em; margin-bottom: 8px; text-transform: uppercase; }
 .wc-ly-key { color: rgba(255,255,255,.55); font-size: 14px; margin-bottom: 6px; } .wc-ly-key b { color: #fff; font-weight: 500; }
-.wc-sec { display: table; margin: 6px 0; padding: 4px 10px; border-radius: 999px; font-size: 11px; color: #fff; background: color-mix(in srgb, var(--c) 72%, #000); }
+.wc-sec { display: table; margin: 6px 0; padding: 4px 10px; border-radius: 999px; font-size: 11px; color: #fff; background: var(--c); background: color-mix(in srgb, var(--c) 72%, #000); }
 /* lyrics playing: the window glides from line to line, the current line lights up */
 .wc-lywin { height: 112px; overflow: hidden; position: relative; }
 .wc-lylist { animation: wcLyScroll var(--ly, 12s) cubic-bezier(.65,0,.35,1) infinite; }
@@ -442,8 +444,8 @@ body.view-sync .song-select { display: none; }
 /* ---- chord-chart / image lyrics tracks (as TSP Work's sheet tracks, ported 28 Nov) ----
    One continuous list (section names, count dots, pages) scrolled so the current item sits in
    the middle; a page is as tall as the box and fills it, scaled, never stretched or cropped. */
-.lyrics-scroll:has(.ly-sheet-stage) { padding: 0 !important; scrollbar-width: none; }
-.lyrics-scroll:has(.ly-sheet-stage)::-webkit-scrollbar { display: none; }
+.lyrics-scroll:has(.ly-sheet-stage), .lyrics-scroll.sheet-on { padding: 0 !important; scrollbar-width: none; }
+.lyrics-scroll.sheet-on::-webkit-scrollbar { display: none; }
 .lyrics.ly-sheet-stage { padding: 0 !important; }
 .ly-stage-list { padding: calc(var(--ly-box-h, 60vh) / 2) 0; }
 .ly-stage-item { display: flex; align-items: center; justify-content: center; }
@@ -517,3 +519,9 @@ body.fs .transport .tp-btn.play.on { background: rgba(110,220,130,.75); color: #
 .icon-btn svg.ic { width: 17px; height: 17px; }
 @media (max-width: 640px) { .tp-btn { min-width: 38px; height: 36px; padding: 0 8px; } .tp-btn.play { min-width: 50px; } }
 .wc-transport i svg { width: 12px; height: 12px; }
+
+/* Dialogs on browsers without <dialog> (iOS before 15.4): shown in place, centred, above everything. */
+.dlg.dlg-fallback { position: fixed; inset: 0; margin: auto; height: fit-content; z-index: 1000; border: 0; box-shadow: 0 0 0 100vmax rgba(19,35,63,.30), 0 20px 60px rgba(19,35,63,.25); }
+/* Notice for in-app browsers (WhatsApp, Instagram, Facebook): practice is happier in Safari or Chrome. */
+.inapp-note { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 900; display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: 14px; background: rgba(19,35,63,.92); color: #fff; font-size: 13.5px; line-height: 1.35; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+.inapp-note button { flex: none; border: 0; background: rgba(255,255,255,.16); color: #fff; border-radius: 9px; padding: 8px 12px; font-weight: 600; }

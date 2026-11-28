@@ -4,8 +4,10 @@
 // with AbleSet-style lyrics in time, and practise together in a "room" where one device
 // plays and the others follow. The admin (Aaron) has an Ableton Sync page that reads the
 // .als (songs from locators, +LYRICS tracks, SECTIONS) and uploads the exported audio to R2.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.52.0';
-import { parseAlsFile } from './als.js?v=20261128-18';
+// supabase-js 2.52.0 is kept in the site (vendor/supabase.js, loaded by index.html) rather than fetched
+// from a CDN: one less outside site that could leave a performer with a blank page.
+const { createClient } = window.supabase;
+import { parseAlsFile } from './als.js?v=20261128-19';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -70,8 +72,20 @@ const state = {
 };
 
 // ------------------------------------------------------------------ auth
+function showDlg(d) { if (typeof d.showModal === 'function') { try { d.showModal(); return; } catch { /* fall through */ } } if (typeof d.close !== 'function') d.close = () => { d.removeAttribute('open'); d.classList.remove('dlg-fallback'); }; d.setAttribute('open', ''); d.classList.add('dlg-fallback'); }
+// Opened inside Instagram / Facebook / another app's built-in browser: those can forget the name
+// and saved songs, so suggest Safari or Chrome once (a tip, never a block).
+function inAppNote() {
+  const ua = navigator.userAgent;
+  if (!/FBAN|FBAV|FB_IAB|Instagram|Line\/|Snapchat|; wv\)/i.test(ua) || lget('wc-inapp-told', false)) return;
+  const el = document.createElement('div'); el.className = 'inapp-note';
+  el.innerHTML = `<span>For the smoothest practice, open this page in ${IOS ? 'Safari' : 'Chrome'}: tap the <b>⋯</b> menu, then <b>Open in ${IOS ? 'Safari' : 'browser'}</b>.</span><button type="button">OK</button>`;
+  el.querySelector('button').onclick = () => { lset('wc-inapp-told', true); el.remove(); };
+  document.body.appendChild(el);
+}
 async function boot() {
   wireStatic();
+  inAppNote();
   // Who's on this device lives in localStorage, with a copy in Cache Storage so it survives
   // updates (and most clean-ups); the welcome shows only when neither has it.
   if (!lget('wc-device-name', '') || !lget('wc-device-role', '')) await identityRestore();
@@ -431,13 +445,15 @@ const DATA_CACHE = 'wc-data-cache-v1';
 function dataCacheGet() { return lget(DATA_CACHE, null); }
 function dataCachePut(patch) { lset(DATA_CACHE, { ...(dataCacheGet() || {}), ...patch, savedAt: new Date().toISOString() }); }
 
+// A weak connection can hang instead of failing: give up after a while and use the saved copy.
+function withTimeout(p, ms, what) { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`${what} timed out`)), ms); })]).finally(() => clearTimeout(t)); }
 async function loadData() {
   let songs, meta;
   try {
-    [songs, meta] = await Promise.all([
+    [songs, meta] = await withTimeout(Promise.all([
       db.from('wc_songs').select('*').eq('hidden', false).order('position'),
       db.from('wc_meta').select('key,value'),
-    ]);
+    ]), dataCacheGet()?.songs?.length ? 8000 : 25000, 'song list');
     if (songs.error || meta.error) throw songs.error || meta.error;
     state.songs = songs.data || [];
     state.setMeta = (meta.data || []).find((m) => m.key === 'set')?.value || {};
@@ -466,7 +482,7 @@ async function fn(body) {
 }
 
 async function refreshAudioList() {
-  try { state.audio = (await fn({ action: 'list' })).songs || {}; state.audioLive = true; dataCachePut({ audio: state.audio }); }
+  try { state.audio = (await withTimeout(fn({ action: 'list' }), dataCacheGet()?.audio ? 8000 : 25000, 'audio list')).songs || {}; state.audioLive = true; dataCachePut({ audio: state.audio }); }
   catch (e) { state.audio = dataCacheGet()?.audio || {}; state.audioLive = false; console.warn('audio list', e); }
   renderOfflinePanel();
 }
@@ -676,7 +692,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-18';
+const APP_VERSION = '20261128-19';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -838,7 +854,30 @@ const pt = {
 pt.audio.preload = 'auto';
 pt.audio.setAttribute('playsinline', '');
 
+// iPhone: the ring/silent switch mutes web audio (the multitrack) unless the page says it plays
+// music. Safari 16.4+ has navigator.audioSession for that; older iPhones get the same effect from
+// a silent clip playing alongside (an <audio> that plays switches the page to "music" too).
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+function audioSessionPlayback() {
+  try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch { /* not offered */ }
+}
+let silentKeeper = null;
+function silentKeeperUrl() {
+  const n = 4000, b = new DataView(new ArrayBuffer(44 + n * 2));
+  const w = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+  b.setUint32(24, 8000, true); b.setUint32(28, 16000, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
+}
+function silentKeeperSet(on) {
+  if (!IOS || navigator.audioSession) return;
+  if (on) {
+    if (!silentKeeper) { silentKeeper = new Audio(silentKeeperUrl()); silentKeeper.loop = true; silentKeeper.setAttribute('playsinline', ''); }
+    silentKeeper.play().catch(() => {});
+  } else silentKeeper?.pause();
+}
 function ensureCtx() {
+  audioSessionPlayback();
   if (pt.ctx) return pt.ctx;
   const AC = window.AudioContext || window.webkitAudioContext;
   try { pt.ctx = PHONE ? new AC({ sampleRate: 24000 }) : new AC(); } catch { pt.ctx = new AC(); }
@@ -930,6 +969,7 @@ async function enginePlay() {
     try { await pt.audio.play(); } catch (e) { toast('Tap play again to start audio.'); console.warn(e); anaEvent('play_blocked', { error: String(e?.name || e) }); }
   } else {
     const ctx = ensureCtx();
+    silentKeeperSet(true);
     if (ctx.state !== 'running') await ctx.resume();
     if (pt.offset >= songDuration() - 0.05) pt.offset = 0;
     stopSources();
@@ -981,7 +1021,7 @@ function engineStop() {
   if (room.following) return roomCmd('stop');
   enginePause(); engineSeek(0);
 }
-function afterTransport() { renderTransport(); roomHostSend(true); mediaSessionUpdate(); wakeLockUpdate(); }
+function afterTransport() { if (!pt.playing) silentKeeperSet(false); renderTransport(); roomHostSend(true); mediaSessionUpdate(); wakeLockUpdate(); }
 
 function setMode(mode) {
   if (mode !== pt.mode) anaEvent('mode', { mode });
@@ -1659,6 +1699,7 @@ function renderLyrics() {
   lyLines = []; lySections = []; lyCurrent = -1; lyCurrentSec = -1;
   const stage = !!song && lyricsIsSheetTrack(cur);
   box.className = `lyrics ly-track-${cur?.slug || 'none'}${stage ? ' ly-sheet-stage' : ''}`;
+  $('#lyrics-scroll')?.classList.toggle('sheet-on', !!stage);   // for browsers without :has()
   box._stageEls = null; box.dataset.stageCur = '';
   if (!song) { box.innerHTML = '<div class="ly-empty">Choose a song.</div>'; return; }
   if (stage) {
@@ -2089,7 +2130,7 @@ function roomDialog() {
       <div class="list-btn"><b>Join a room</b><div class="row" style="margin-top:8px"><input class="field" id="dlg-code" maxlength="4" placeholder="CODE" autocapitalize="characters" style="flex:1;text-transform:uppercase;letter-spacing:.2em"><button class="btn primary" id="dlg-join">Join</button></div></div>
       <div class="actions"><button class="btn" value="close">Close</button></div>`;
   }
-  d.showModal();
+  showDlg(d);
 }
 
 // ------------------------------------------------------------------ media session + wake lock
@@ -2120,12 +2161,12 @@ function songPicker() {
   d.innerHTML = `<h3>Running order · 1 December</h3>${showItems().map((it) => it.song
     ? `<button class="list-btn ${it.song.slug === state.song?.slug ? 'active' : ''}" data-pick="${esc(it.song.slug)}"><span class="lb-no">${it.no || '·'}</span><span class="lb-text"><b>${esc(songTitle(it.song))}</b><span class="muted small">${esc([it.who, songMeta(it.song)].filter(Boolean).join(' · '))}</span></span></button>`
     : `<div class="list-btn off"><span class="lb-no">${it.no}</span><span class="lb-text"><b>${esc(it.title)}</b><span class="muted small">${esc(it.who)}</span></span></div>`).join('')}<div class="actions"><button class="btn" value="close">Close</button></div>`;
-  d.showModal();
+  showDlg(d);
 }
 function sizePicker() {
   const d = $('#dlg'); const cur = lget('wc-ly-size', 'M');
   d.innerHTML = `<h3>Text size</h3><div class="row">${LY_SIZES.map((s) => `<button class="btn ${s === cur ? 'primary' : ''}" data-size="${s}">${s}</button>`).join('')}</div><div class="actions"><button class="btn" value="close">Close</button></div>`;
-  d.showModal();
+  showDlg(d);
 }
 function passwordDialog() {
   const d = $('#dlg');
@@ -2133,7 +2174,7 @@ function passwordDialog() {
     <input class="field" id="pw1" type="password" autocomplete="new-password" placeholder="New password">
     <input class="field" id="pw2" type="password" autocomplete="new-password" placeholder="Repeat it" style="margin-top:8px">
     <p class="msg" id="pw-msg"></p><div class="actions"><button class="btn" value="close">Cancel</button><button class="btn primary" id="pw-save">Save</button></div>`;
-  d.showModal();
+  showDlg(d);
 }
 
 // ------------------------------------------------------------------ wiring

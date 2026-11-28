@@ -140,6 +140,8 @@ Issues seen: White Christmas has **no Intro Que clip inside its range** (3300–
 
 ## 12. Changelog
 
+- **2026-11-28 (night), all-devices pass:** Mixer On/Off/S buttons fill their column with no browser padding (Safari pushed "Off" off-centre). supabase-js 2.52.0 now served from `vendor/supabase.js` (UMD) instead of esm.sh, so no outside CDN is needed to open the app; CSP script-src is 'self' only. Song/audio lists give up after 8 s (25 s with nothing saved) and use the saved copy. iPhone ring/silent switch no longer mutes the multitrack (`navigator.audioSession.type='playback'`, silent looping clip on iOS < 16.4). `<dialog>` fallback for iOS < 15.4 (`showDlg`). `:has()` and color-mix fallbacks; lyrics font adds Segoe UI/Roboto for Windows/Android. One-time tip in Instagram/Facebook/WebView in-app browsers to open in Safari/Chrome. Tested in Chromium as Mac, iPhone, in-app browser and with the database unreachable; real Safari/Android/Windows still to be tried on devices.
+
 - **2026-11-28 (night):** Seeking fixed (as TSP Work): the app keeps its own playhead (`pt.offset`) for the Mixdown too and re-applies it on play; a jump the player drops (file not loaded yet, Safari, part not downloaded) is held in `pt.want` and re-applied on loadedmetadata/canplay/seeked and every 0.5 s until the player is there (gives up after ~10 s). Before, clicking a lyric before playing, or scrubbing ahead of the download, moved the lyrics but not the audio.
 
 - **2026-11-28 (night):** Lyric highlight glides between lines (current line 1.1x, others ease back, 0.55 s, as TSP Work) even with Reduce Motion on; before, iPhones with Reduce Motion snapped. Text size button has a drawn icon again (its "Aa" text had been hidden by the icon-centring rule).
