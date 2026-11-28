@@ -303,3 +303,84 @@ body.view-sync .song-select { display: none; }
 @media (prefers-reduced-transparency: reduce) {
   .card, .signin-card, .topbar, .transport, .mixer, .dlg, .menu, .song-select .ss-box, .ss-step { background: #fff; backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
+
+/* ---- welcome (first open on a device; "Edit name" reuses it) ---- */
+.welcome { position: fixed; inset: 0; z-index: 90; overflow: hidden; display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(800px 500px at 50% 0%, rgba(233,199,115,.35), transparent 65%), linear-gradient(180deg, var(--snow), var(--ice));
+  transition: opacity .45s ease; }
+.welcome.leaving { opacity: 0; pointer-events: none; }
+.welcome.edit .wel-logo { display: none; }
+.wel-collage { position: absolute; inset: -4%; opacity: 0; transition: opacity 1.2s ease .3s; filter: saturate(.9); pointer-events: none; }
+.welcome.ready .wel-collage, .welcome.edit .wel-collage { opacity: .42; }
+.wel-collage::after { content: ""; position: absolute; inset: 0; background: radial-gradient(closest-side, rgba(244,247,252,.92), rgba(244,247,252,.35) 70%, transparent); }
+.wc-tile { position: absolute; border-radius: 16px; padding: 14px 16px; font-size: 13px; box-shadow: 0 10px 30px rgba(19,35,63,.12); animation: wcFloat 9s ease-in-out infinite alternate; }
+.wc-tile:nth-child(2n) { animation-duration: 11s; animation-delay: -3s; }
+@keyframes wcFloat { from { transform: translateY(0) rotate(var(--r, 0deg)); } to { transform: translateY(-10px) rotate(var(--r, 0deg)); } }
+@media (prefers-reduced-motion: reduce) { .wc-tile { animation: none; transform: rotate(var(--r, 0deg)); } }
+.wc-t1, .wc-t3, .wc-t7 { background: #0b0b0c; color: #fff; font-family: "Ableton Sans", -apple-system, Helvetica, Arial, sans-serif; }
+.wc-t2, .wc-t4, .wc-t5, .wc-t6, .wc-t8 { background: rgba(255,255,255,.8); border: 1px solid #fff; color: var(--ink); }
+.wc-t1 { left: 4%; top: 8%; width: 300px; --r: -3deg; }
+.wc-t2 { right: 6%; top: 6%; width: 280px; --r: 2deg; }
+.wc-t3 { right: 3%; top: 34%; width: 250px; --r: -2deg; }
+.wc-t4 { left: 6%; bottom: 10%; width: 330px; --r: 2deg; }
+.wc-t5 { left: 2%; top: 48%; width: 250px; --r: 3deg; }
+.wc-t6 { right: 5%; bottom: 8%; width: 260px; --r: -3deg; }
+.wc-t7 { left: 38%; top: 2%; width: 260px; --r: 1deg; }
+.wc-t8 { left: 36%; bottom: 3%; width: 290px; --r: -1deg; }
+.wc-ly-title { display: inline-block; padding: 4px 8px; border-radius: 6px; background: #1c1f26; color: #8d96a8; font-size: 10px; font-weight: 600; margin-bottom: 8px; }
+.wc-ly-key { color: rgba(255,255,255,.55); font-size: 14px; margin-bottom: 6px; } .wc-ly-key b { color: #fff; font-weight: 500; }
+.wc-sec { display: table; margin: 6px 0; padding: 4px 10px; border-radius: 999px; font-size: 11px; color: #fff; background: color-mix(in srgb, var(--c) 70%, #000); }
+.wc-line { font-size: 16px; color: #d38ad8; opacity: .4; margin: 3px 0; } .wc-line.on { opacity: 1; font-size: 18px; }
+.wc-ch { display: inline-block; padding: 0 5px; margin-right: 6px; border-radius: 4px; background: rgba(255,255,255,.12); color: #fff; }
+.wc-chords { display: flex; gap: 6px; margin: 6px 0; } .wc-chords span { padding: 2px 6px; border-radius: 5px; background: rgba(255,255,255,.1); color: #fff; font-size: 14px; }
+.wc-pick { display: flex; align-items: center; gap: 10px; } .wc-pick b { display: block; font: 600 15px var(--serif); } .wc-pick small { color: var(--muted); }
+.wc-num { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #1d1404; }
+.wc-chips { display: flex; gap: 6px; margin-bottom: 10px; } .wc-chips span { padding: 3px 9px; border-radius: 999px; background: rgba(19,35,63,.07); font-size: 11px; font-weight: 600; } .wc-chips span:first-child { background: linear-gradient(180deg, var(--gold-2), var(--gold)); }
+.wc-chips i { font-style: normal; font-weight: 400; }
+.wc-transport { display: flex; align-items: center; gap: 6px; } .wc-transport i { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 11px; border: 1px solid var(--line); background: #fff; }
+.wc-transport i.play { width: 34px; height: 34px; border: 0; background: linear-gradient(180deg, var(--gold-2), var(--gold)); }
+.wc-seek { flex: 1; height: 4px; border-radius: 2px; background: rgba(19,35,63,.12); } .wc-seek b { display: block; width: 38%; height: 100%; border-radius: 2px; background: var(--gold); }
+.wc-order div { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; font-weight: 600; } .wc-order span { width: 20px; color: var(--gold-ink); } .wc-order small { color: var(--muted); font-weight: 400; margin-left: auto; padding-left: 8px; }
+.wc-mix div { display: grid; grid-template-columns: 6px 60px 1fr; align-items: center; gap: 8px; padding: 3px 0; font-weight: 550; }
+.wc-mix i { width: 6px; height: 16px; border-radius: 3px; } .wc-mix b { height: 5px; border-radius: 2px; background: linear-gradient(90deg, #2fb36b calc(var(--l) * 100%), rgba(19,35,63,.1) 0); }
+
+.wel-stage { position: relative; display: grid; justify-items: center; gap: 18px; width: min(440px, 100%); }
+.wel-logo { width: 200px; height: 200px; border-radius: 50%; box-shadow: 0 18px 50px rgba(19,35,63,.28); transform: scale(.9); opacity: 0; animation: welLogo .9s cubic-bezier(.2,.8,.2,1) .1s forwards; transition: width .7s cubic-bezier(.2,.8,.2,1), height .7s cubic-bezier(.2,.8,.2,1); }
+@keyframes welLogo { to { transform: scale(1); opacity: 1; } }
+.welcome.ready .wel-logo { width: 104px; height: 104px; }
+.wel-card { width: 100%; display: grid; gap: 10px; padding: 24px; border-radius: 24px; background: rgba(255,255,255,.78); border: 1px solid #fff; box-shadow: 0 24px 60px rgba(19,35,63,.18);
+  backdrop-filter: blur(22px) saturate(1.5); -webkit-backdrop-filter: blur(22px) saturate(1.5);
+  opacity: 0; transform: translateY(18px); max-height: 0; overflow: hidden; padding-top: 0; padding-bottom: 0;
+  transition: opacity .6s ease .15s, transform .6s cubic-bezier(.2,.8,.2,1) .15s, max-height .7s ease, padding .5s ease; }
+.welcome.ready .wel-card, .welcome.edit .wel-card { opacity: 1; transform: none; max-height: 720px; padding-top: 24px; padding-bottom: 24px; }
+.wel-card h1 { margin: 0; font: 600 23px/1.2 var(--serif); text-align: center; }
+.wel-sub { margin: 0 0 6px; color: var(--muted); text-align: center; font-size: 14px; }
+.wel-label { font-size: 13px; font-weight: 600; color: var(--ink); margin-top: 4px; }
+#wel-name { width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 13px 14px; font-size: 17px; color: var(--ink); }
+#wel-name:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+.wel-roles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.wel-role { display: grid; gap: 2px; padding: 12px 8px; min-height: 60px; border-radius: 14px; border: 1px solid var(--line); background: #fff; text-align: center; transition: border-color .15s, box-shadow .15s, background .15s; }
+.wel-role b { font-size: 15px; } .wel-role small { color: var(--muted); font-size: 11px; }
+.wel-role[aria-checked="true"] { border-color: var(--gold); background: linear-gradient(180deg, #fffaf0, #fbf0d8); box-shadow: 0 0 0 3px var(--gold-soft); }
+.wel-msg { min-height: 1.2em; margin: 0; color: var(--holly); font-size: 13px; text-align: center; }
+.wel-actions { display: flex; gap: 8px; justify-content: center; }
+.wel-actions .btn.primary { min-width: 200px; min-height: 48px; font-size: 16px; }
+@media (max-width: 640px) {
+  .wc-tile { transform-origin: center; scale: .78; }
+  .wc-t3, .wc-t6, .wc-t7 { display: none; }
+  .wel-logo { width: 170px; height: 170px; } .welcome.ready .wel-logo { width: 84px; height: 84px; }
+  .wel-card { padding-left: 18px; padding-right: 18px; }
+}
+
+/* multitrack mixer button glyph: three faders at different heights */
+.mixer-glyph { width: 17px; height: 17px; display: block; }
+.mixer-glyph path { stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; fill: none; opacity: .55; }
+.mixer-glyph rect { fill: currentColor; }
+#tp-mixer { display: inline-grid; place-items: center; min-width: 36px; }
+
+/* new version toast (as TSP Work), at the top */
+.update-bar { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top) + 12px); z-index: 200; display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px 8px 16px; border-radius: 999px; background: rgba(19,35,63,.88); color: #fff; backdrop-filter: blur(20px) saturate(1.6); -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  border: 1px solid rgba(255,255,255,.18); box-shadow: 0 10px 30px rgba(19,35,63,.35); font-size: 14px; max-width: calc(100vw - 24px); animation: updIn .25s ease-out; }
+.update-bar .btn.ghost { color: #dfe6f2; }
+@keyframes updIn { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }

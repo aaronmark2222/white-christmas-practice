@@ -5,7 +5,7 @@
 // plays and the others follow. The admin (Aaron) has an Ableton Sync page that reads the
 // .als (songs from locators, +LYRICS tracks, SECTIONS) and uploads the exported audio to R2.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.52.0';
-import { parseAlsFile } from './als.js?v=20261128-6';
+import { parseAlsFile } from './als.js?v=20261128-7';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -72,6 +72,7 @@ const state = {
 // ------------------------------------------------------------------ auth
 async function boot() {
   wireStatic();
+  if (!lget('wc-device-name', '') || !lget('wc-device-role', '')) showWelcome();
   let data = {}, error = null;
   try { ({ data, error } = await db.auth.getSession()); } catch (e) { error = e; }
   // Performers never sign in (Aaron, 28 Nov 2026): the app opens straight into Practice.
@@ -82,6 +83,54 @@ async function boot() {
 }
 
 const GUEST = { user_id: null, name: 'Performer', role: 'performer' };
+
+// ---- welcome: the first time a device opens the app (or after its site data is cleared) it asks,
+// politely, who is practising and as what. Musician -> Chords track first, Singer/Other -> Lyrics.
+// The answer stays on the device (localStorage) and names it everywhere; "Edit name" changes it.
+const ROLE_TRACK = { musician: 'chords', singer: 'lyrics', other: 'lyrics' };
+const deviceRole = () => lget('wc-device-role', '') || 'other';
+const deviceName = () => lget('wc-device-name', '');
+function showWelcome(edit = false) {
+  const w = $('#welcome');
+  w.hidden = false; w.classList.toggle('edit', edit);
+  $('#boot').hidden = true;
+  $('#wel-name').value = deviceName();
+  w.dataset.role = lget('wc-device-role', '');
+  $$('.wel-role', w).forEach((b) => b.setAttribute('aria-checked', String(b.dataset.role === w.dataset.role)));
+  $('#wel-title').textContent = edit ? 'Your name on this device' : 'Welcome to White Christmas 2K26';
+  $('#wel-sub').textContent = edit ? 'Change your name or how you practise. Musicians see the chords first, singers the lyrics.'
+    : 'Your practice space for the 1 December show — every song, with lyrics, chords and the backing tracks. Before we begin, may we know who’s practising on this device?';
+  $('#wel-go').textContent = edit ? 'Save' : 'Start practising';
+  $('#wel-cancel').hidden = !edit;
+  $('#wel-msg').textContent = '';
+  w.classList.remove('ready', 'leaving');
+  // the logo first, then it rises and the card fades in
+  requestAnimationFrame(() => setTimeout(() => { w.classList.add('ready'); setTimeout(() => $('#wel-name').focus({ preventScroll: true }), 650); }, edit ? 0 : 1300));
+}
+function hideWelcome() {
+  const w = $('#welcome');
+  w.classList.add('leaving');
+  setTimeout(() => { w.hidden = true; w.classList.remove('leaving', 'ready'); }, 450);
+}
+function saveWelcome(e) {
+  e.preventDefault();
+  const name = $('#wel-name').value.replace(/\s+/g, ' ').trim().slice(0, 40);
+  const role = $('#welcome').dataset.role;
+  if (name.length < 2) { $('#wel-msg').textContent = 'Please tell us your name.'; $('#wel-name').focus(); return; }
+  if (!ROLE_TRACK[role]) { $('#wel-msg').textContent = 'Please choose Musician, Singer or Other.'; return; }
+  const roleChanged = role !== lget('wc-device-role', '');
+  lset('wc-device-name', name); lset('wc-device-role', role);
+  if (roleChanged) { sset('wc-ly-track', null); if (state.song) renderLyrics(); }
+  if (ana.session) { const d = deviceInfo(); ana.session.device = d.device; ana.session.info = d.info; anaHeartbeat(); }
+  renderAccountName();
+  const edit = $('#welcome').classList.contains('edit');
+  hideWelcome();
+  if (!edit) toast(`Welcome, ${name.split(' ')[0]}! Merry Christmas 🎄`);
+}
+function renderAccountName() {
+  const el = $('#acct-name'); if (!el) return;
+  el.textContent = state.member?.role === 'admin' ? state.member.name : (deviceName() || 'Performer');
+}
 async function enterGuest() {
   state.user = { id: null, guest: true };
   await enterAs(GUEST);
@@ -124,7 +173,7 @@ async function enter(user) {
 
 async function enterAs(member) {
   state.member = member;
-  $('#acct-name').textContent = member.name;
+  renderAccountName();
   $$('.admin-only').forEach((b) => { b.hidden = member.role !== 'admin'; });
   $('#signin').hidden = true; $('#boot').hidden = true; $('#app').hidden = false;
   $('#acct-pass').hidden = $('#acct-out').hidden = member.role !== 'admin';
@@ -397,7 +446,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-6';
+const APP_VERSION = '20261128-7';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -419,7 +468,7 @@ function deviceInfo() {
     device: name ? `${name} (${model})` : model, os, browser,
     standalone: !!(window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone),
     screen: `${screen.width}x${screen.height}@${window.devicePixelRatio || 1}`,
-    info: { ua, name, lang: navigator.language, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, cores: navigator.hardwareConcurrency || null,
+    info: { ua, name, role: lget('wc-device-role', ''), lang: navigator.language, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, cores: navigator.hardwareConcurrency || null,
       memory_gb: navigator.deviceMemory || null, connection: navigator.connection?.effectiveType || null, touch: navigator.maxTouchPoints || 0,
       viewport: `${innerWidth}x${innerHeight}` },
   };
@@ -514,7 +563,7 @@ function anaTick() {
         mode, room_role: role, room_code: room.code || null, started_at: new Date().toISOString(), updated_at: new Date().toISOString(),
         seconds_played: 0, start_pos: +pos.toFixed(2), end_pos: +pos.toFixed(2), max_pos: +pos.toFixed(2),
         song_seconds: +(room.following ? (room.anchor?.duration || state.song.duration_seconds) : songDuration()).toFixed(2),
-        reached_end: false, seeks: 0, pauses: 0, fullscreen_seconds: 0, lyrics_track: lget('wc-ly-track', 'lyrics'), mixer: null, offline: !!state.offline || !navigator.onLine };
+        reached_end: false, seeks: 0, pauses: 0, fullscreen_seconds: 0, lyrics_track: lyricsTrackChoice(state.song)?.slug || null, mixer: null, offline: !!state.offline || !navigator.onLine };
     }
     ana.pausedAt = 0;
     const p = ana.play, pos = heardPosition();
@@ -1077,7 +1126,8 @@ let lyLines = [], lySections = [], lyCurrent = -1, lyCurrentSec = -1, lyricsJump
 
 function lyricsTrackChoice(song) {
   const tracks = song?.lyrics?.tracks || [];
-  const want = lget('wc-ly-track', 'lyrics');
+  // what was picked in this visit, otherwise the device's default (Musician: Chords, Singer/Other: Lyrics)
+  const want = sget('wc-ly-track', null) || ROLE_TRACK[deviceRole()] || 'lyrics';
   return tracks.find((t) => t.slug === want) || tracks.find((t) => t.slug === 'lyrics') || tracks[0] || null;
 }
 // ---- Lyrics drawn exactly as TSP Work draws them (its "AbleSet look", ported read-only from
@@ -1672,20 +1722,21 @@ function wireStatic() {
   document.addEventListener('click', () => { $('#acct-menu').hidden = true; });
   $('#acct-out').addEventListener('click', signOut);
   $('#acct-pass').addEventListener('click', passwordDialog);
-  $('#acct-device').addEventListener('click', () => {
-    const name = prompt('Name this device for the usage report (e.g. "Anita’s iPhone", "Choir iPad"):', lget('wc-device-name', ''));
-    if (name == null) return;
-    lset('wc-device-name', name.trim().slice(0, 40));
-    if (ana.session) { const d = deviceInfo(); ana.session.device = d.device; ana.session.info = d.info; anaHeartbeat(); }
-    toast(name.trim() ? `This device is “${name.trim()}”.` : 'Device name cleared.');
-  });
+  $('#acct-device').addEventListener('click', () => showWelcome(true));
+  $('#wel-form').addEventListener('submit', saveWelcome);
+  $('#wel-cancel').addEventListener('click', hideWelcome);
+  $$('#welcome .wel-role').forEach((btn) => btn.addEventListener('click', () => {
+    $('#welcome').dataset.role = btn.dataset.role;
+    $$('#welcome .wel-role').forEach((x) => x.setAttribute('aria-checked', String(x === btn)));
+    $('#wel-msg').textContent = '';
+  }));
   $('#ss-select').addEventListener('change', (e) => {
     const slug = e.target.value; if (!slug) return;
     if (room.following) { roomCmd('song', { slug }); renderSongChips(); } else selectSong(slug);
   });
   $('#ss-prev').addEventListener('click', () => stepSong(-1));
   $('#ss-next').addEventListener('click', () => stepSong(1));
-  $('#ly-tracks').addEventListener('click', (e) => { const b = e.target.closest('[data-ly]'); if (!b) return; lset('wc-ly-track', b.dataset.ly); renderLyrics(); });
+  $('#ly-tracks').addEventListener('click', (e) => { const b = e.target.closest('[data-ly]'); if (!b) return; sset('wc-ly-track', b.dataset.ly); renderLyrics(); });
   $('#lyrics').addEventListener('click', (e) => {
     const l = e.target.closest('.ly-line'); const s = e.target.closest('.ly-section');
     if (l) engineSeek(+l.dataset.t); else if (s) engineSeek(+s.dataset.t);
@@ -2220,6 +2271,32 @@ async function encodeMp3(buf, onProgress) {
   const tail = enc.flush(); if (tail.length) out.push(new Uint8Array(tail));
   return new Blob(out, { type: 'audio/mpeg' }).arrayBuffer();
 }
+
+// ---- New version check (as TSP Work): GitHub Pages caches index.html for ~10 minutes, so an
+// open app can keep running an old version. Look for a newer one now and then and offer a
+// one-tap Update at the top (never reloads by itself: practice might be playing).
+async function checkForUpdate() {
+  if (navigator.onLine === false || document.getElementById('update-bar')) return;
+  try {
+    const html = await fetch(`index.html?check=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : ''));
+    const latest = (html.match(/app\.js\?v=([^"'&]+)/) || [])[1];
+    if (!latest || latest === APP_VERSION) return;
+    const bar = document.createElement('div');
+    bar.id = 'update-bar'; bar.className = 'update-bar';
+    bar.innerHTML = '<span>A new version of the app is ready.</span><button type="button" class="btn primary small">Update</button><button type="button" class="btn ghost small" aria-label="Later">Later</button>';
+    bar.querySelector('.primary').onclick = async () => {
+      bar.querySelector('.primary').textContent = 'Updating…';
+      try { await Promise.all(['index.html', './', `app.js?v=${latest}`, `styles.css?v=${latest}`, `als.js?v=${latest}`].map((u) => fetch(u, { cache: 'reload' }))); } catch { /* ignore */ }
+      location.reload();
+    };
+    bar.querySelector('.ghost').onclick = () => { bar.remove(); checkForUpdate.snoozedUntil = Date.now() + 30 * 60 * 1000; };
+    document.body.append(bar);
+  } catch { /* offline or blocked: try later */ }
+}
+function maybeCheckForUpdate() { if (Date.now() >= (checkForUpdate.snoozedUntil || 0)) checkForUpdate(); }
+setTimeout(maybeCheckForUpdate, 8000);
+setInterval(maybeCheckForUpdate, 3 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) maybeCheckForUpdate(); });
 
 // Test hook for the headless checks (only with ?debug in the address).
 if (/[?&]debug\b/.test(location.search)) window.__wc = { pt, engineMode, multiReady, enginePosition, heardPosition };
