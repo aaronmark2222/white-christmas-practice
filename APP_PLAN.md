@@ -130,6 +130,8 @@ Issues seen: White Christmas has **no Intro Que clip inside its range** (3300–
 
 ## 11. Decision log
 
+- **2026-11-29:** Buttons never move because of text or other elements (Aaron): fixed-width cells, texts cut with …, messages overlay instead of pushing. Key pill = current key only.
+
 - **2026-11-28 (night):** Lyric line motion ignores Reduce Motion, like the welcome collage: Aaron wants the smooth TSP Work highlight on every device.
 
 - **2026-11-28 (night):** The welcome background animates fully even when a device has Reduce Motion on (Aaron's choice, so every performer sees the same thing).
@@ -139,6 +141,8 @@ Issues seen: White Christmas has **no Intro Que clip inside its range** (3300–
 - **2026-11-28:** Built from Caroline Practice `904582e`. Shared backend with `wc_` prefix, R2 `whitechristmas/`, own control surface on ports 47730/47731. **Aaron: no sign-in at all for performers** ("just join and practice"); a shared performer login was dropped before it was created. Only Aaron signs in, for Ableton Sync.
 
 ## 12. Changelog
+
+- **2026-11-29:** Key pill shows only the current key ("Key A"), no "(from G)" and no gold. Fixed places: top bar is a grid (logo | page buttons | fixed-width name button); playback bar top row is a grid of fixed cells (song with … | key | BPM | bar | modes) on both phone and desktop; empty pills keep their place; Mixdown/Multitrack buttons fixed width and the multitrack download shows as a fill inside the button instead of "Multitrack 45%"; transport buttons and times fixed width; loading/room messages float above the bar (no height change); mixer header message cut with … so Reset stays put. Tested by changing every text: nothing but the song name's own width changes.
 
 - **2026-11-29:** Song pickers swapped (Aaron): the top song box opens the detailed running-order card (`songPicker`); the playback-bar song name holds the phone's native list (`#ss-select`, invisible over `#tp-song`, now a label). Gold focus ring only for keyboard focus.
 

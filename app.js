@@ -7,7 +7,7 @@
 // supabase-js 2.52.0 is kept in the site (vendor/supabase.js, loaded by index.html) rather than fetched
 // from a CDN: one less outside site that could leave a performer with a blank page.
 const { createClient } = window.supabase;
-import { parseAlsFile } from './als.js?v=20261129-02';
+import { parseAlsFile } from './als.js?v=20261129-03';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -717,7 +717,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261129-02';
+const APP_VERSION = '20261129-03';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -1284,7 +1284,7 @@ function renderTransport() {
   let status = busy ? loadStatusText() : '';
   // the Multitrack button shows the download while the Mixdown stands in
   const mb = $('#tp-modes .mode[data-mode="multi"]');
-  if (mb) { mb.classList.toggle('pending', pt.mode === 'multi' && mode !== 'multi'); mb.textContent = pt.mode === 'multi' && mode !== 'multi' && multiLoading() ? `Multitrack ${loadPct()}%` : 'Multitrack'; }
+  if (mb) { mb.classList.toggle('pending', pt.mode === 'multi' && mode !== 'multi'); const ld = pt.mode === 'multi' && mode !== 'multi' && multiLoading(); mb.classList.toggle('loading', ld); mb.style.setProperty('--p', ld ? loadPct() / 100 : 0); }
   const rs = room.code ? roomStatusText() : '';
   if (rs) status = rs;
   $('#tp-status').textContent = status;
@@ -1303,7 +1303,7 @@ function renderLoadStatus() {
   if (room.code) return;
   if (multiLoading() || pt.tracks.some((t) => audible(t) && t.loading)) $('#tp-status').textContent = loadStatusText();
   const mb = $('#tp-modes .mode[data-mode="multi"]');
-  if (mb && pt.mode === 'multi' && engineMode() !== 'multi' && multiLoading()) mb.textContent = `Multitrack ${loadPct()}%`;
+  if (mb && pt.mode === 'multi' && engineMode() !== 'multi' && multiLoading()) mb.style.setProperty('--p', loadPct() / 100);
   const hd = $('#mx-loadpct'); if (hd) hd.textContent = `${loadPct()}%`;
 }
 
@@ -1353,9 +1353,8 @@ function liveChips(pos) {
   const s = state.song; const ly = s?.lyrics || {};
   const key = (ly.keys || []).filter((k) => k.t <= pos + 0.05).pop()?.key || s?.song_key;
   const bpm = (ly.tempo || []).filter((p) => p[0] <= pos + 0.05).pop()?.[1] || s?.bpm;
-  const first = (ly.keys || [])[0]?.key || s?.song_key;
-  $('#tp-key').textContent = key ? (first && key !== first ? `Key ${key} (from ${first})` : `Key ${key}`) : '';
-  $('#tp-key').classList.toggle('changed', !!(key && first && key !== first));
+  // Just the key that is playing now (Aaron, 29 Nov): no "(from …)", no colour change.
+  $('#tp-key').textContent = key ? `Key ${key}` : '';
   $('#tp-bpm').textContent = bpm ? `${Math.round(bpm * 10) / 10} BPM` : '';
   // bar.beat from the tempo map (seconds -> beats)
   const tempo = ly.tempo?.length ? ly.tempo : (bpm ? [[0, bpm]] : null);
@@ -1398,7 +1397,7 @@ function renderMixer() {
   const head = engineMode() === 'multi' ? '' : pt.mode === 'multi' && multiLoading()
     ? ' · loading the multitrack <b id="mx-loadpct">' + loadPct() + '%</b> — the Mixdown plays meanwhile'
     : ' · the Mixdown is playing — <button class="btn small" id="mx-use">Use the Multitrack</button>';
-  box.innerHTML = `<div class="mx-head"><b>Mixer</b>${head}<span class="spacer"></span><button class="btn small" id="mx-reset">Reset</button></div>`
+  box.innerHTML = `<div class="mx-head"><span class="mx-head-text"><b>Mixer</b>${head}</span><button class="btn small" id="mx-reset">Reset</button></div>`
     + pt.tracks.map((t, i) => `<div class="mx-row" data-slug="${esc(t.slug)}"></div><div class="mx-meter" data-meter="${i}"><span><i></i></span></div>`).join('');
   pt.tracks.forEach(renderMixerRow);
 }
