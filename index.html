@@ -4,22 +4,23 @@
     <meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://esm.sh; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data: https://*.r2.cloudflarestorage.com; connect-src 'self' blob: data: https://hzvfrvjuqvmkeqbrgmqu.supabase.co wss://hzvfrvjuqvmkeqbrgmqu.supabase.co https://*.r2.cloudflarestorage.com https://esm.sh https://127.0.0.1:47731 http://127.0.0.1:47730; font-src 'self' data:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#14110f">
+    <meta name="theme-color" content="#eef3fa">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="Practice">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <link rel="apple-touch-icon" href="apple-touch-icon.png?v=1">
-    <link rel="icon" href="apple-touch-icon.png?v=1">
+    <meta name="apple-mobile-web-app-title" content="WC Practice">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=2">
+    <link rel="manifest" href="manifest.webmanifest?v=2">
     <title>White Christmas Practice</title>
-    <link rel="stylesheet" href="styles.css?v=20261128-2">
+    <link rel="stylesheet" href="styles.css?v=20261128-4">
   </head>
   <body>
-    <div id="boot" class="boot">Opening…</div>
+    <div id="boot" class="boot"><img src="icons/logo-360.webp?v=2" alt="" width="160" height="160"><span>Opening…</span></div>
 
     <section id="signin" class="signin" hidden>
       <form id="signin-form" class="signin-card" autocomplete="on">
-        <div class="brand-mark" aria-hidden="true">♪</div>
+        <img class="brand-mark" src="icons/logo-360.webp?v=2" alt="White Christmas 2K26" width="96" height="96">
         <h1>White Christmas Practice</h1>
         <p class="muted">Admin sign-in (Ableton Sync). Performers don't need to sign in.</p>
         <label>Username or email
@@ -36,7 +37,7 @@
 
     <div id="app" hidden>
       <header class="topbar">
-        <div class="brand"><span class="brand-dot">♪</span> White Christmas Practice</div>
+        <div class="brand"><img class="brand-logo" src="icons/logo-128.webp?v=2" alt="" width="40" height="40"><span class="brand-text"><b>White Christmas 2K26</b><small>Practice</small></span></div>
         <nav class="tabs">
           <button class="tab active" data-view="practice">Practice</button>
           <button class="tab admin-only" data-view="sync" hidden>Ableton Sync</button>
@@ -55,7 +56,16 @@
       <div id="offline-banner" class="offline-banner" hidden>No connection — you can still practise with the audio saved on this device.</div>
       <main>
         <section id="view-practice" class="view">
-          <div class="songs-row" id="song-chips"></div>
+          <div class="song-select" id="song-select">
+            <button class="ss-step" id="ss-prev" title="Previous song" aria-label="Previous song">‹</button>
+            <label class="ss-box">
+              <span class="ss-num" id="ss-num">♪</span>
+              <span class="ss-text"><b id="ss-title">Choose a song</b><small id="ss-meta"></small></span>
+              <span class="ss-caret" aria-hidden="true">▾</span>
+              <select id="ss-select" aria-label="Choose a song"></select>
+            </label>
+            <button class="ss-step" id="ss-next" title="Next song" aria-label="Next song">›</button>
+          </div>
           <div id="room-bar" class="room-bar" hidden></div>
           <section class="card lyrics-card" id="lyrics-card">
             <div class="lyrics-head">
@@ -105,6 +115,6 @@
 
     <dialog id="dlg" class="dlg"></dialog>
     <div id="toast" class="toast" hidden></div>
-    <script type="module" src="app.js?v=20261128-2"></script>
+    <script type="module" src="app.js?v=20261128-4"></script>
   </body>
 </html>

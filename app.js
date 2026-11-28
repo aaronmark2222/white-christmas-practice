@@ -5,7 +5,7 @@
 // plays and the others follow. The admin (Aaron) has an Ableton Sync page that reads the
 // .als (songs from locators, +LYRICS tracks, SECTIONS) and uploads the exported audio to R2.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.52.0';
-import { parseAlsFile } from './als.js?v=20261128-2';
+import { parseAlsFile } from './als.js?v=20261128-4';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -29,6 +29,40 @@ function toast(msg, ms = 3200) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
   clearTimeout(toast.timer); toast.timer = setTimeout(() => { t.hidden = true; }, ms);
 }
+
+// Running order for 1 December 2026 (Aaron, 28 Nov). `slug` links an item to a song in the set;
+// items without one (a cappella, guitar solo) have no backing track and are listed but can't be played.
+// `title` overrides the set's name where the show calls the song something else.
+const SHOW = [
+  { slug: 'snow-is-falling', who: 'Sherwin Maben' },
+  { slug: 'bethlehemachya-sheraanth', who: 'Ethan Tauro' },
+  { slug: 'white-christmas', who: 'Carl Joy' },
+  { slug: 'ah-ha-enchi', who: 'Beulah Newton' },
+  { slug: 'gloria', who: 'Adolf Jayathilak & Joshal Sweeda Dsouza' },
+  { slug: 'marys-boy-child', title: 'Long Time Ago (Mary’s Boy Child)', who: 'Sherwin Maben' },
+  { slug: 'oh-holy-night', who: 'Carl Joy' },
+  { slug: 'silent-night', who: 'Beulah Newton' },
+  { slug: null, title: 'Balmatta Acapella', who: 'a cappella · no backing track' },
+  { slug: 'mary-did-you-know', who: 'Beulah Newton' },
+  { slug: null, title: 'Guitar Solo', who: 'no backing track' },
+  { slug: 'helu-dootha-sainya', who: 'Sydney Sanjeevana' },
+  { slug: 'feliz-navidad', who: 'Carl Joy & Beulah Newton' },
+  { slug: 'phoolon-se-pyaara', who: 'Adolf Jayathilak' },
+  { slug: 'yellide-christmas', who: 'Malvika Balmi Beulah & John Newton' },
+  { slug: 'end-of-the-beginning', who: 'Darren Newton' },
+  { slug: 'jingle-bells', who: 'Beulah Newton' },
+];
+// Puts the songs in show order and adds .title (shown everywhere on Practice), .who and .no (show number).
+// .name stays the set's locator name (the exporter and the upload matcher rely on it).
+function applyShow(songs) {
+  const at = (slug) => SHOW.findIndex((x) => x.slug === slug);
+  for (const s of songs) {
+    const i = at(s.slug), x = SHOW[i];
+    s.title = x?.title || s.name; s.who = x?.who || ''; s.no = i >= 0 ? i + 1 : null;
+  }
+  return songs.sort((a, b) => (a.no ?? 999) - (b.no ?? 999) || a.position - b.position);
+}
+const songTitle = (s) => s?.title || s?.name || '';
 
 const state = {
   user: null, member: null, songs: [], elements: [], audio: {}, setMeta: {},
@@ -138,6 +172,7 @@ async function loadData() {
     state.songs = c.songs || []; state.setMeta = c.setMeta || {}; state.offline = true;
     console.warn('offline: using saved data', e);
   }
+  applyShow(state.songs);
   state.elements = state.setMeta.elements || [];
   await refreshAudioList();
   renderSongChips();
@@ -174,11 +209,29 @@ function setView(v) {
   if (v === 'sync') renderSync();
 }
 
+// Song selector (Aaron, 28 Nov: a selector, not cards): a native <select> laid over a glass button,
+// so phones get their own picker wheel; items in show order, numbered, with who sings.
+const hasAudio = (s) => !!(Object.keys(state.audio[s.slug] || {}).length || Object.keys(offline.manifest[s.slug] || {}).length);
+function showItems() {
+  const bySlug = new Map(state.songs.map((s) => [s.slug, s]));
+  const items = SHOW.map((x, i) => ({ no: i + 1, song: x.slug ? bySlug.get(x.slug) || null : null, title: x.title || bySlug.get(x.slug)?.name || x.slug, who: x.who }));
+  // songs in the set that are not in the running order go at the end
+  for (const s of state.songs) if (!s.no) items.push({ no: null, song: s, title: s.name, who: '' });
+  return items;
+}
+function songMeta(s) {
+  return [s.song_key ? `Key ${s.song_key}` : '', s.bpm ? `${s.bpm} BPM` : '', fmt(s.duration_seconds), hasAudio(s) ? '' : 'no audio yet'].filter(Boolean).join(' · ');
+}
 function renderSongChips() {
-  $('#song-chips').innerHTML = state.songs.map((s) => {
-    const n = Object.keys(state.audio[s.slug] || {}).length || Object.keys(offline.manifest[s.slug] || {}).length;
-    return `<button class="song-chip ${state.song?.slug === s.slug ? 'active' : ''}" data-song="${esc(s.slug)}"><b>${esc(s.name)}</b><span>${fmt(s.duration_seconds)}${s.song_key ? ' · ' + esc(s.song_key) : ''}${s.bpm ? ' · ' + esc(s.bpm) + ' BPM' : ''}${n ? '' : ' · no audio yet'}</span></button>`;
-  }).join('') || '<span class="muted">No songs yet.</span>';
+  const sel = $('#ss-select'); if (!sel) return;
+  const items = showItems(), cur = state.song;
+  sel.innerHTML = (cur ? '' : '<option value="" selected disabled>Choose a song</option>') + items.map((it) => {
+    const label = `${it.no ? it.no + '. ' : ''}${it.song ? songTitle(it.song) : it.title}${it.who && it.song ? ' — ' + it.who : ''}${it.song ? '' : ' (' + it.who + ')'}`;
+    return it.song ? `<option value="${esc(it.song.slug)}" ${cur?.slug === it.song.slug ? 'selected' : ''}>${esc(label)}</option>` : `<option disabled>${esc(label)}</option>`;
+  }).join('');
+  $('#ss-num').textContent = cur?.no || '♪';
+  $('#ss-title').textContent = cur ? songTitle(cur) : (state.songs.length ? 'Choose a song' : 'No songs yet');
+  $('#ss-meta').textContent = cur ? [cur.who, songMeta(cur)].filter(Boolean).join(' · ') : '';
 }
 
 // ------------------------------------------------------------------ offline audio
@@ -344,7 +397,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-2';
+const APP_VERSION = '20261128-4';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -752,7 +805,7 @@ pt.audio.addEventListener('loadedmetadata', () => renderTransport());
 let seeking = false;
 function renderTransport() {
   const s = state.song;
-  $('#tp-title').textContent = s ? s.name : 'Choose a song';
+  $('#tp-title').textContent = s ? `${s.no ? s.no + '. ' : ''}${songTitle(s)}` : 'Choose a song';
   const mode = engineMode();
   $$('#tp-modes .mode[data-mode]').forEach((b) => {
     b.classList.toggle('active', b.dataset.mode === mode);
@@ -823,7 +876,9 @@ function liveChips(pos) {
   const s = state.song; const ly = s?.lyrics || {};
   const key = (ly.keys || []).filter((k) => k.t <= pos + 0.05).pop()?.key || s?.song_key;
   const bpm = (ly.tempo || []).filter((p) => p[0] <= pos + 0.05).pop()?.[1] || s?.bpm;
-  $('#tp-key').textContent = key ? `Key ${key}` : '';
+  const first = (ly.keys || [])[0]?.key || s?.song_key;
+  $('#tp-key').textContent = key ? (first && key !== first ? `Key ${key} (from ${first})` : `Key ${key}`) : '';
+  $('#tp-key').classList.toggle('changed', !!(key && first && key !== first));
   $('#tp-bpm').textContent = bpm ? `${Math.round(bpm * 10) / 10} BPM` : '';
   // bar.beat from the tempo map (seconds -> beats)
   const tempo = ly.tempo?.length ? ly.tempo : (bpm ? [[0, bpm]] : null);
@@ -915,12 +970,13 @@ function lyricsTrackChoice(song) {
 }
 function chordHtml(text) {
   // AbleSet clip-name syntax: [X] chord box, "[Key:] [C]" key line, "\" line break, (text) stays plain.
-  let s = String(text);
-  const key = /^\s*\[Key:\]\s*\[([^\]]+)\]\s*$/.exec(s);
-  if (key) return `<span class="ly-keyline">Key: ${esc(key[1])}</span>`;
-  s = esc(s).replace(/\\/g, '<br>');
+  // A "[Key:] [X]" marker can start a line that also has lyrics or chords (a key change mid-song):
+  // it becomes a key badge, and the rest of the line is shown as usual.
+  let s = esc(String(text));
+  s = s.replace(/\[Key:\]\s*\[([^\]]+)\]\s*(\\\s*)?/g, (m, k) => `<span class="ly-keyline">Key ${k.trim()}</span>${m.includes('\\') ? '<br>' : ' '}`);
+  s = s.replace(/\\/g, '<br>');
   s = s.replace(/\[([^\]]*)\]/g, (m, c) => (c === '>' || c === '<' ? '' : `<span class="ly-chord">${c}</span>`));
-  return s;
+  return s.replace(/^(<br>)+|(<br>)+$/g, '');
 }
 function renderLyrics() {
   const song = state.song, box = $('#lyrics');
@@ -943,7 +999,11 @@ function renderLyrics() {
   };
   const groups = sections.map(() => []); const loose = [];
   for (const l of lines) { const i = secOf(l); (i >= 0 ? groups[i] : loose).push(l); }
-  let html = `<div class="ly-title">${esc(song.name.toUpperCase())}</div>`;
+  const ly = song.lyrics || {}, keys = ly.keys || [];
+  const meter = ly.meters?.length ? [...new Set(ly.meters.map((m) => `${m[1]}/${m[2]}`))].join(' · ') : ly.sig ? `${ly.sig[0]}/${ly.sig[1]}` : '';
+  const keyInfo = keys.length ? `Key ${keys[0].key}${keys.slice(1).map((k) => ` → ${k.key} at ${fmt(k.t)}`).join('')}` : 'Key not marked';
+  let html = `<div class="ly-title">${esc(songTitle(song).toUpperCase())}</div>
+    <div class="ly-key">${esc([song.who, keyInfo, song.bpm ? song.bpm + ' BPM' : '', meter].filter(Boolean).join(' · '))}</div>`;
   const lineHtml = (l) => { lyLines.push(l); return `<div class="ly-line" data-i="${lyLines.length - 1}" style="--c:${esc(l.c || '#fff')}">${chordHtml(l.text)}</div>`; };
   loose.forEach((l) => { html += lineHtml(l); });
   sections.forEach((s, i) => {
@@ -1330,7 +1390,7 @@ function roomDialog() {
 function mediaSessionUpdate() {
   if (!('mediaSession' in navigator) || !state.song) return;
   try {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: state.song.name, artist: 'White Christmas 2K26', album: engineMode() === 'mix' ? 'Mixdown' : 'Multitrack', artwork: [{ src: 'apple-touch-icon.png', sizes: '180x180', type: 'image/png' }] });
+    navigator.mediaSession.metadata = new MediaMetadata({ title: songTitle(state.song), artist: 'White Christmas 2K26', album: engineMode() === 'mix' ? 'Mixdown' : 'Multitrack', artwork: [{ src: 'apple-touch-icon.png', sizes: '180x180', type: 'image/png' }] });
   } catch { /* old browser */ }
 }
 if ('mediaSession' in navigator) {
@@ -1351,7 +1411,9 @@ async function wakeLockUpdate() {
 // ------------------------------------------------------------------ dialogs
 function songPicker() {
   const d = $('#dlg');
-  d.innerHTML = `<h3>Songs</h3>${state.songs.map((s) => `<button class="list-btn ${s.slug === state.song?.slug ? 'active' : ''}" data-pick="${esc(s.slug)}"><b>${esc(s.name)}</b> <span class="muted small">${fmt(s.duration_seconds)}${s.song_key ? ' · Key ' + esc(s.song_key) : ''}</span></button>`).join('')}<div class="actions"><button class="btn" value="close">Close</button></div>`;
+  d.innerHTML = `<h3>Running order · 1 December</h3>${showItems().map((it) => it.song
+    ? `<button class="list-btn ${it.song.slug === state.song?.slug ? 'active' : ''}" data-pick="${esc(it.song.slug)}"><span class="lb-no">${it.no || '·'}</span><span class="lb-text"><b>${esc(songTitle(it.song))}</b><span class="muted small">${esc([it.who, songMeta(it.song)].filter(Boolean).join(' · '))}</span></span></button>`
+    : `<div class="list-btn off"><span class="lb-no">${it.no}</span><span class="lb-text"><b>${esc(it.title)}</b><span class="muted small">${esc(it.who)}</span></span></div>`).join('')}<div class="actions"><button class="btn" value="close">Close</button></div>`;
   d.showModal();
 }
 function sizePicker() {
@@ -1386,10 +1448,12 @@ function wireStatic() {
     if (ana.session) { const d = deviceInfo(); ana.session.device = d.device; ana.session.info = d.info; anaHeartbeat(); }
     toast(name.trim() ? `This device is “${name.trim()}”.` : 'Device name cleared.');
   });
-  $('#song-chips').addEventListener('click', (e) => {
-    const b = e.target.closest('[data-song]'); if (!b) return;
-    if (room.following) roomCmd('song', { slug: b.dataset.song }); else selectSong(b.dataset.song);
+  $('#ss-select').addEventListener('change', (e) => {
+    const slug = e.target.value; if (!slug) return;
+    if (room.following) { roomCmd('song', { slug }); renderSongChips(); } else selectSong(slug);
   });
+  $('#ss-prev').addEventListener('click', () => stepSong(-1));
+  $('#ss-next').addEventListener('click', () => stepSong(1));
   $('#ly-tracks').addEventListener('click', (e) => { const b = e.target.closest('[data-ly]'); if (!b) return; lset('wc-ly-track', b.dataset.ly); renderLyrics(); });
   $('#lyrics').addEventListener('click', (e) => {
     const l = e.target.closest('.ly-line'); const s = e.target.closest('.ly-section');
@@ -1596,7 +1660,7 @@ async function readAls(file) {
     const old = new Set(state.songs.map((s) => s.slug));
     const neu = new Set(parsed.songs.map((s) => s.slug));
     const removed = state.songs.filter((s) => !neu.has(s.slug));
-    p.innerHTML = `<div class="card" style="background:rgba(243,154,38,.08)">
+    p.innerHTML = `<div class="card" style="background:rgba(201,151,59,.12)">
       <b>${esc(file.name)}</b>: ${parsed.songs.length} song${parsed.songs.length === 1 ? '' : 's'} · ${parsed.elements.length - 1} audio tracks
       <ul class="small">${parsed.songs.map((s) => `<li>${esc(s.name)} — ${fmt(s.duration_seconds)} · ${s.lyrics.tracks.length} lyrics tracks · ${s.lyrics.sections.length} sections ${old.has(s.slug) ? '' : '<span class="ok">(new)</span>'}</li>`).join('')}</ul>
       ${removed.length ? `<p class="warnc small">Not in the set any more (will be hidden): ${removed.map((s) => esc(s.name)).join(', ')}</p>` : ''}

@@ -105,8 +105,9 @@ class Timeline {
 }
 
 export function keyFrom(name) {
-  const m = /\[Key:\]\s*\[([A-G])([#b]?)(m?)\]/.exec(name || '');
-  return m ? m[1] + m[2] + m[3] : null;
+  // "[Key:] [E]", "[Key:] [C#m]", "[Key:] [Bb]" (also ♯ ♭, "min"); the key is the first box after "Key:"
+  const m = /\[Key:\]\s*\[\s*([A-Ga-g])([#b♯♭]?)\s*(m|min|minor)?\s*\]/.exec(name || '');
+  return m ? m[1].toUpperCase() + m[2].replace('♯', '#').replace('♭', 'b') + (m[3] ? 'm' : '') : null;
 }
 
 /** Parse XML text of a Live set. */
@@ -156,7 +157,6 @@ export function parseAlsXml(xml, DOMParserImpl = globalThis.DOMParser) {
   lyricTracks.sort((x, y) => rank(x) - rank(y));
   const sectionTrack = tracks.find((t) => /^SECTIONS\b/i.test(t.name));
   if (!sectionTrack) warnings.push('No SECTIONS track found.');
-  const chordsTrack = lyricTracks.find((t) => /chord/i.test(t.label)) || lyricTracks[0];
 
   // ---- practice tracks (White Christmas, Aaron 28 Nov 2026): fixed list, matched by name start
   // inside its group. `tracks` are the set's track names rendered together into one file.
@@ -192,10 +192,15 @@ export function parseAlsXml(xml, DOMParserImpl = globalThis.DOMParser) {
       }
       if (lines.length) lyrics.tracks.push({ slug: lt.slug, label: lt.label, color: lt.color, lines });
     }
-    if (chordsTrack) for (const c of inSong(chordsTrack.clips, a, b)) {
+    // keys: every "[Key:] [X]" marker on any +LYRICS track (starting key and key changes). The same
+    // change is often marked on several tracks a beat apart; keep the first of each run of one key.
+    const marks = [];
+    for (const lt of lyricTracks) for (const c of inSong(lt.clips, a, b)) {
       const k = keyFrom(c.name);
-      if (k && (!lyrics.keys.length || lyrics.keys[lyrics.keys.length - 1].key !== k)) lyrics.keys.push({ t: sec(Math.max(a, c.start)), key: k });
+      if (k) marks.push({ t: sec(Math.max(a, c.start)), key: k });
     }
+    marks.sort((x, y) => x.t - y.t);
+    for (const m of marks) if (!lyrics.keys.length || lyrics.keys[lyrics.keys.length - 1].key !== m.key) lyrics.keys.push(m);
     // tempo points in seconds from the song start (breakpoints; ramps sampled per beat)
     const pts = [[0, tl.bpmAt(a + 1e-7)]];
     for (const [t, v] of tl.tempo) if (a < t && t < b) pts.push([sec(t), v]);
