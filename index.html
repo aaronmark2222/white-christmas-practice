@@ -13,7 +13,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=2">
     <link rel="manifest" href="manifest.webmanifest?v=2">
     <title>White Christmas Practice</title>
-    <link rel="stylesheet" href="styles.css?v=20261129-01">
+    <link rel="stylesheet" href="styles.css?v=20261129-02">
   </head>
   <body>
     <div id="boot" class="boot"><img src="icons/logo-360.webp?v=2" alt="" width="160" height="160"><span>Opening…</span></div>
@@ -91,12 +91,11 @@
         <section id="view-practice" class="view">
           <div class="song-select" id="song-select">
             <button class="ss-step" id="ss-prev" title="Previous song" aria-label="Previous song"><svg class="ic ic-line" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
-            <label class="ss-box">
+            <div class="ss-box" id="ss-open" role="button" tabindex="0" aria-haspopup="dialog" aria-label="Running order">
               <span class="ss-num" id="ss-num">♪</span>
               <span class="ss-text"><b id="ss-title">Choose a song</b><small id="ss-meta"></small></span>
               <span class="ss-caret" aria-hidden="true"><svg class="ic ic-line ic-caret" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg></span>
-              <select id="ss-select" aria-label="Choose a song"></select>
-            </label>
+            </div>
             <button class="ss-step" id="ss-next" title="Next song" aria-label="Next song"><svg class="ic ic-line" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
           </div>
           <div id="room-bar" class="room-bar" hidden></div>
@@ -122,7 +121,7 @@
 
       <footer class="transport" id="transport">
         <div class="tp-row tp-top">
-          <button class="tp-song" id="tp-song" title="Choose song"><span id="tp-title">—</span> <span class="caret"><svg class="ic ic-line ic-caret" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg></span></button>
+          <label class="tp-song" id="tp-song" title="Choose song"><span id="tp-title">—</span> <span class="caret"><svg class="ic ic-line ic-caret" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg></span><select id="ss-select" aria-label="Choose a song"></select></label>
           <span class="chip" id="tp-key"></span>
           <span class="chip" id="tp-bpm"></span>
           <span class="chip" id="tp-bar"></span>
@@ -149,6 +148,6 @@
     <dialog id="dlg" class="dlg"></dialog>
     <div id="toast" class="toast" hidden></div>
     <script src="vendor/supabase.js?v=2.52.0"></script>
-    <script type="module" src="app.js?v=20261129-01"></script>
+    <script type="module" src="app.js?v=20261129-02"></script>
   </body>
 </html>

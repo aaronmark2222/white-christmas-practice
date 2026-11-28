@@ -102,7 +102,9 @@ main { padding: 16px 16px calc(var(--tp-h) + 30px + env(safe-area-inset-bottom))
 .ss-text small { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss-caret { flex: none; color: var(--gold-ink); font-size: 14px; }
 .ss-box select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; color: var(--ink); background: #fff; }
-.ss-box:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
+.ss-box:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.tp-song:focus-within { outline: 2px solid var(--gold); outline-offset: 1px; }
+.tp-song:has(select:focus:not(:focus-visible)) { outline: none; }
 
 /* room bar */
 .room-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: rgba(28,107,70,.10); border: 1px solid rgba(28,107,70,.30); border-radius: 14px; padding: 8px 12px; margin-bottom: 12px; font-size: 14px; color: #12452d; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
@@ -540,3 +542,9 @@ body.fs .transport .tp-btn.play.on { background: rgba(110,220,130,.75); color: #
 .tbl-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 .tbl th, .tbl td:not(:first-child) { white-space: nowrap; }
 html, body { overflow-x: clip; }   /* clip, not hidden, so the sticky top bar still works */
+
+/* The phone's own song list now sits invisibly over the playback-bar song name (it used to be on the top box). */
+.tp-song { position: relative; cursor: pointer; }
+.tp-song select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; color: var(--ink); background: #fff; border: 0; -webkit-appearance: none; appearance: none; }
+.ss-box { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ss-box:focus:not(:focus-visible) { outline: none; }

@@ -7,7 +7,7 @@
 // supabase-js 2.52.0 is kept in the site (vendor/supabase.js, loaded by index.html) rather than fetched
 // from a CDN: one less outside site that could leave a performer with a blank page.
 const { createClient } = window.supabase;
-import { parseAlsFile } from './als.js?v=20261129-01';
+import { parseAlsFile } from './als.js?v=20261129-02';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -717,7 +717,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261129-01';
+const APP_VERSION = '20261129-02';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -2271,7 +2271,9 @@ function wireStatic() {
   $('#tp-start').addEventListener('click', () => engineSeek(0));
   $('#tp-prev').addEventListener('click', () => stepSong(-1));
   $('#tp-next').addEventListener('click', () => stepSong(1));
-  $('#tp-song').addEventListener('click', songPicker);
+  // Top song box: the detailed running-order card. Playback-bar song name: the phone's quick list (Aaron, 29 Nov).
+  $('#ss-open').addEventListener('click', songPicker);
+  $('#ss-open').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); songPicker(); } });
   const seek = $('#tp-seek');
   seek.addEventListener('input', () => { seeking = true; const dur = room.following ? room.anchor?.duration || 0 : songDuration(); $('#tp-pos').textContent = fmt(seek.value / 1000 * dur); });
   seek.addEventListener('change', () => { const dur = room.following ? room.anchor?.duration || 0 : songDuration(); engineSeek(seek.value / 1000 * dur); seeking = false; });
