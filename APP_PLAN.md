@@ -23,7 +23,7 @@ The single source of truth for resuming work on **White Christmas Practice**. Re
 
 ## 1. What it is
 
-A practice player for the performers of **White Christmas 2K26** (show on **1 Dec 2026**; practice from 28 Nov). Aaron (bassist / playback engineer) runs the backing tracks from Ableton Live + AbleSet and is the admin. Cloned from Caroline Practice (`904582e`), which is a cut-down clone of TSP Work. Only:
+A practice player for the performers of **White Christmas 2K26** (show on **1 Dec 2026**; practice from 28 Nov). Aaron (bassist / playback engineer) runs playback from Ableton Live + AbleSet and is the admin. Cloned from Caroline Practice (`904582e`), which is a cut-down clone of TSP Work. Only:
 
 1. **Practice** — **no sign-in** (Aaron, 28 Nov): open the link and practise. Song list from the set's locators; Mixdown or Multitrack; AbleSet-style lyrics and chords in time (full screen, text sizes); live Key / BPM / Bar.Beat; Group practice rooms; Offline audio; Usage analytics (per device).
 2. **Ableton Sync** — admin only (Aaron signs in with his TSP Work email/password via account menu › Admin sign in): Read set → Save; Export from Ableton (WhiteChristmasSync); manual upload; practice-audio grid; Usage report.
