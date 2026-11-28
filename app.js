@@ -5,7 +5,7 @@
 // plays and the others follow. The admin (Aaron) has an Ableton Sync page that reads the
 // .als (songs from locators, +LYRICS tracks, SECTIONS) and uploads the exported audio to R2.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.52.0';
-import { parseAlsFile } from './als.js?v=20261128-5';
+import { parseAlsFile } from './als.js?v=20261128-6';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -397,7 +397,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-5';
+const APP_VERSION = '20261128-6';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -547,6 +547,10 @@ window.addEventListener('online', () => setTimeout(aqFlush, 2000));
 // ------------------------------------------------------------------ engine
 // One transport, two engines: the Mixdown streams through a single <audio>
 // element; the Multitrack decodes each track into Web Audio and plays them in step.
+// Switching works as in TSP Work (Aaron, 28 Nov): choosing Multitrack before its tracks are
+// decoded keeps the Mixdown playing ("standing in") while they load, then hands over at the
+// same spot without stopping. Once a song's multitrack is loaded, switching either way is
+// instant. Turning a track on mid-song decodes it and it joins in at the right place.
 const pt = {
   mode: sget('wc-mode', 'mix'), files: {}, filesFor: null, filesAt: 0,
   audio: new Audio(), ctx: null, master: null, tracks: [], playing: false,
@@ -564,7 +568,15 @@ function ensureCtx() {
 }
 const hasMix = () => !!pt.files.mixdown;
 const multiTracks = () => pt.tracks;
-const engineMode = () => (pt.mode === 'mix' && hasMix()) || !pt.tracks.length ? 'mix' : 'multi';
+// The multitrack counts as loaded once this song's first load run is over (a track that
+// failed or is being re-loaded later never sends playback back to the Mixdown).
+const multiReady = () => pt.tracks.length > 0 && pt.readyFor === pt.loadingToken && pt.tracks.some((t) => t.buffer);
+const multiLoading = () => pt.loadRun === pt.loadingToken && pt.readyFor !== pt.loadingToken;
+const engineMode = () => {
+  if (!pt.tracks.length) return 'mix';
+  if (!hasMix()) return 'multi';
+  return pt.mode === 'multi' && multiReady() ? 'multi' : 'mix';
+};
 const songDuration = () => {
   const d = pt.audio.duration;
   if (engineMode() === 'mix' && isFinite(d) && d > 0) return d;
@@ -613,12 +625,13 @@ function heardPosition() {
 const engineIsPlaying = () => (room.following ? roomIsPlaying() : engineMode() === 'mix' ? !pt.audio.paused : pt.playing);
 
 function stopSources() {
-  for (const t of pt.tracks) { try { t.src?.stop(); } catch { /* already stopped */ } t.src = null; }
+  for (const t of pt.tracks) { const src = t.src; t.src = null; try { if (src) { src.onended = null; src.stop(); } } catch { /* already stopped */ } }
 }
 function startSource(t, when, offset) {
   if (!t.buffer || offset >= t.buffer.duration) return;
   const src = pt.ctx.createBufferSource(); src.buffer = t.buffer; src.connect(t.gain);
   src.start(when, Math.max(0, offset)); t.src = src;
+  src.onended = () => { if (t.src === src) t.src = null; };
 }
 
 async function enginePlay() {
@@ -666,21 +679,36 @@ function engineStop() {
 }
 function afterTransport() { renderTransport(); roomHostSend(true); mediaSessionUpdate(); wakeLockUpdate(); }
 
-async function setMode(mode) {
+function setMode(mode) {
   if (mode !== pt.mode) anaEvent('mode', { mode });
   if (room.following) return;
   if (mode === 'mix' && !hasMix()) { toast('There is no Mixdown for this song yet.'); return; }
   if (mode === 'multi' && !pt.tracks.length) { toast('There are no separate tracks for this song yet.'); return; }
-  const was = engineIsPlaying(), pos = enginePosition();
-  if (was) enginePause();
+  const from = engineMode(), was = engineIsPlaying(), pos = enginePosition();
   pt.mode = mode; sset('wc-mode', mode);
-  if (mode === 'multi') { pt.offset = pos; loadAudibleTracks(); }
-  else { try { pt.audio.currentTime = pos; } catch { /* later */ } }
-  renderTransport(); renderMixer();
-  if (was) {
-    if (mode === 'multi') await waitTracksReady();
-    enginePlay();
+  if (mode === 'multi' && !multiReady()) {
+    // Not decoded yet: the Mixdown carries on (or stays where it is) and hands over when ready.
+    loadAudibleTracks();
+    renderTransport(); renderMixer();
+    return;
   }
+  const to = engineMode();
+  if (to !== from) {
+    // stop the old engine quietly and start the new one at the same spot
+    if (from === 'mix') pt.audio.pause(); else { stopSources(); pt.playing = false; }
+    if (to === 'mix') { try { pt.audio.currentTime = pos; } catch { /* later */ } } else pt.offset = pos;
+    if (was) enginePlay();
+  }
+  renderTransport(); renderMixer(); afterTransport();
+}
+// The multitrack has finished loading while the Mixdown stood in: carry on from the same spot.
+function handOver() {
+  if (pt.mode !== 'multi' || engineMode() !== 'multi' || pt.playing) return;
+  const was = !pt.audio.paused && !pt.audio.ended;
+  const at = pt.audio.getAttribute('src') ? (pt.audio.currentTime || 0) : pt.offset;
+  pt.audio.pause();
+  pt.offset = at;
+  if (was) enginePlay(); else afterTransport();
 }
 
 async function getFiles(slug) {
@@ -722,21 +750,22 @@ async function ensureTrack(t) {
   t.loading = (async () => {
     try {
       const ctx = ensureCtx();
-      const buf = await (await offlineTrackBlob(state.song.slug, t.slug, pt.files[t.slug], (p) => { t.progress = p; renderMixerRow(t); })).arrayBuffer();
+      const buf = await (await offlineTrackBlob(state.song.slug, t.slug, pt.files[t.slug], (p) => { t.progress = p; renderMixerSub(t); renderLoadStatus(); })).arrayBuffer();
       if (token !== pt.loadingToken) return;
       let audioBuf = await ctx.decodeAudioData(buf);
       audioBuf = collapseDualMono(ctx, audioBuf);
+      if (pt.mono && audioBuf.numberOfChannels > 1) audioBuf = toMono(ctx, audioBuf);
       if (token !== pt.loadingToken) return;
       t.buffer = audioBuf;
       t.gain = ctx.createGain(); t.gain.gain.value = 0;
       t.analyser = ctx.createAnalyser(); t.analyser.fftSize = 512;
       t.gain.connect(t.analyser); t.analyser.connect(pt.master);
       applyGains();
-      if (pt.playing && engineMode() === 'multi') startSource(t, ctx.currentTime + 0.02, enginePosition() + 0.02);
+      if (pt.playing && engineMode() === 'multi' && !t.src) startSource(t, ctx.currentTime + 0.06, enginePosition() + 0.06);
     } catch (e) { console.warn('track', t.slug, e); t.failed = String(e.message || e); anaEvent('audio_error', { track: t.slug, error: t.failed, offline: !navigator.onLine }); }
     finally { t.loading = null; renderMixerRow(t); renderTransport(); }
   })();
-  renderMixerRow(t);
+  renderMixerSub(t);
   return t.loading;
 }
 function collapseDualMono(ctx, b) {
@@ -747,15 +776,60 @@ function collapseDualMono(ctx, b) {
   const m = ctx.createBuffer(1, b.length, b.sampleRate); m.copyToChannel(l, 0);
   return m;
 }
+function toMono(ctx, b) {
+  const m = ctx.createBuffer(1, b.length, b.sampleRate); const out = m.getChannelData(0); const n = b.numberOfChannels;
+  for (let c = 0; c < n; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) out[i] += d[i] / n; }
+  return m;
+}
+// Phones have little memory for decoded audio (as TSP Work: about 320 MB). If this song's
+// tracks would not fit in stereo, they are decoded in mono (fine for practising).
+const DECODE_BUDGET = (PHONE ? 320 : 2048) * 1048576;
+function planMemory() {
+  const ctx = ensureCtx();
+  const secs = Math.max(60, state.song?.duration_seconds || 300) + 5;
+  const stereo = pt.tracks.filter(audible).length * secs * ctx.sampleRate * 2 * 4;
+  pt.mono = stereo > DECODE_BUDGET;
+}
+// The first load run of a song: the tracks being listened to, two at a time. When it is
+// over the multitrack is "loaded" and takes over from the Mixdown if Multitrack was chosen.
 function loadAudibleTracks() {
-  const want = pt.tracks.filter(audible);
-  let i = 0; const next = () => { const t = want[i++]; if (t) ensureTrack(t).then(next); };
-  next(); next(); next();
+  const token = pt.loadingToken;
+  if (pt.loadRun === token && pt.loadRunP) return pt.loadRunP;
+  pt.loadRun = token;
+  planMemory();
+  const queue = pt.tracks.filter((t) => audible(t) && !t.buffer && !t.failed);
+  const worker = async () => { while (queue.length) { if (token !== pt.loadingToken) return; await ensureTrack(queue.shift()); } };
+  renderTransport(); renderMixer();
+  pt.loadRunP = Promise.all([worker(), worker()]).then(() => {
+    if (token !== pt.loadingToken) return;
+    pt.readyFor = token;
+    handOver();
+    renderTransport(); renderMixer(); roomHostSend(true);
+  });
+  return pt.loadRunP;
 }
-async function waitTracksReady() {
-  const want = pt.tracks.filter(audible);
-  await Promise.all(want.map((t) => ensureTrack(t)));
+async function waitTracksReady() { if (pt.tracks.length && !multiReady()) await loadAudibleTracks(); }
+// Twice a second (as TSP Work): nothing switched on may sit silent. Every audible track has
+// a buffer (or a decode on its way) and, while the multitrack plays, a player of its own.
+function syncAudible() {
+  if (!pt.ctx || engineMode() !== 'multi') return;
+  for (const t of pt.tracks) {
+    if (!audible(t)) continue;
+    if (!t.buffer) { if (!t.loading && !t.failed) ensureTrack(t); continue; }
+    if (pt.playing && !t.src) startSource(t, pt.ctx.currentTime + 0.06, enginePosition() + 0.06);
+  }
 }
+// The browser can leave the audio engine stopped (Safari after the screen was off, another
+// app took the sound): the clock stands still. Nudge it, then ask for a tap (as TSP Work).
+function engineWatch() {
+  if (!pt.playing || !pt.ctx || document.hidden) { pt.stuck = 0; return; }
+  const t = pt.ctx.currentTime;
+  if (t !== pt.clockAt) { pt.clockAt = t; pt.stuck = 0; return; }
+  pt.stuck = (pt.stuck || 0) + 1;
+  if (pt.stuck === 1) { pt.ctx.resume().catch(() => {}); return; }
+  if (pt.stuck >= 3) { pt.stuck = 0; pt.offset = enginePosition(); stopSources(); pt.playing = false; afterTransport(); toast('The browser paused the audio. Press play to carry on.'); anaEvent('play_blocked', { error: 'engine_stalled' }); }
+}
+setInterval(() => { syncAudible(); engineWatch(); }, 500);
 
 async function selectSong(slug, opts = {}) {
   const song = state.songs.find((s) => s.slug === slug);
@@ -767,7 +841,7 @@ async function selectSong(slug, opts = {}) {
   pt.loadingToken += 1;
   stopSources(); pt.playing = false; pt.offset = 0;
   for (const t of pt.tracks) { try { t.gain?.disconnect(); t.analyser?.disconnect(); } catch { /* gone */ } }
-  pt.tracks = []; pt.files = {}; pt.filesFor = null;
+  pt.tracks = []; pt.files = {}; pt.filesFor = null; pt.readyFor = -1; pt.loadRun = -1; pt.loadRunP = null;
   pt.audio.pause(); pt.audio.removeAttribute('src'); pt.audio.load();
   renderSongChips(); renderLyrics(); renderTransport(); renderMixer();
   $('#practice-note').textContent = '';
@@ -784,7 +858,8 @@ async function selectSong(slug, opts = {}) {
   if (!files.mixdown && !pt.tracks.length) $('#practice-note').textContent = 'No practice audio for this song yet — lyrics only.';
   if (pt.mode === 'multi' || !files.mixdown) loadAudibleTracks();
   renderTransport(); renderMixer(); mediaSessionUpdate();
-  if (wasPlaying) { if (engineMode() === 'multi') await waitTracksReady(); enginePlay(); }
+  // Multitrack chosen but not loaded yet: the Mixdown plays meanwhile (no waiting).
+  if (wasPlaying) { if (engineMode() === 'multi') await waitTracksReady(); if (state.song?.slug === slug) enginePlay(); }
 }
 function stepSong(d) {
   if (room.following) return roomCmd('song', { slug: neighbour(d) });
@@ -811,23 +886,37 @@ function renderTransport() {
     b.classList.toggle('active', b.dataset.mode === mode);
     b.disabled = b.dataset.mode === 'mix' ? !hasMix() : !pt.tracks.length;
   });
-  const busy = mode === 'multi' && pt.tracks.some((t) => audible(t) && t.loading);
+  const busy = multiLoading() || (mode === 'multi' && pt.tracks.some((t) => audible(t) && t.loading));
   $('#tp-play').textContent = engineIsPlaying() ? '❚❚' : '▶';
   const playable = room.following || (mode === 'mix' ? hasMix() : pt.tracks.length > 0);
   ['#tp-play', '#tp-stop', '#tp-start', '#tp-seek'].forEach((q) => { $(q).disabled = !playable; });
   $('#tp-len').textContent = fmt(room.following ? room.anchor?.duration || s?.duration_seconds : songDuration());
   $('#tp-mixer').classList.toggle('open', !$('#mixer').hidden);
   $('#tp-mixer').disabled = !pt.tracks.length;
-  let status = '';
-  if (busy) {
-    const loading = pt.tracks.filter((t) => audible(t) && t.loading);
-    const p = loading.reduce((a, t) => a + (t.progress || 0), 0) / loading.length;
-    status = `Loading tracks… ${Math.round(p * 100)}%`;
-  }
+  let status = busy ? loadStatusText() : '';
+  // the Multitrack button shows the download while the Mixdown stands in
+  const mb = $('#tp-modes .mode[data-mode="multi"]');
+  if (mb) { mb.classList.toggle('pending', pt.mode === 'multi' && mode !== 'multi'); mb.textContent = pt.mode === 'multi' && mode !== 'multi' && multiLoading() ? `Multitrack ${loadPct()}%` : 'Multitrack'; }
   const rs = room.code ? roomStatusText() : '';
   if (rs) status = rs;
   $('#tp-status').textContent = status;
   document.body.classList.toggle('following', room.following);
+}
+
+function loadPct() {
+  const want = pt.tracks.filter(audible);
+  if (!want.length) return 0;
+  return Math.round(want.reduce((a, t) => a + (t.buffer || t.failed ? 1 : (t.progress || 0) * 0.95), 0) / want.length * 100);
+}
+function loadStatusText() {
+  return engineMode() === 'mix' && pt.mode === 'multi' ? `Loading the multitrack… ${loadPct()}% (the Mixdown plays meanwhile)` : `Loading tracks… ${loadPct()}%`;
+}
+function renderLoadStatus() {
+  if (room.code) return;
+  if (multiLoading() || pt.tracks.some((t) => audible(t) && t.loading)) $('#tp-status').textContent = loadStatusText();
+  const mb = $('#tp-modes .mode[data-mode="multi"]');
+  if (mb && pt.mode === 'multi' && engineMode() !== 'multi' && multiLoading()) mb.textContent = `Multitrack ${loadPct()}%`;
+  const hd = $('#mx-loadpct'); if (hd) hd.textContent = `${loadPct()}%`;
 }
 
 function tick() {
@@ -918,15 +1007,24 @@ function renderMixer() {
   if (box.hidden) return;
   if (!pt.tracks.length) { box.innerHTML = '<div class="mx-head">No separate tracks for this song.</div>'; return; }
   box.classList.toggle('idle', engineMode() !== 'multi');
-  box.innerHTML = `<div class="mx-head"><b>Mixer</b>${engineMode() !== 'multi' ? ' · the Mixdown is playing — <button class="btn small" id="mx-use">Use the Multitrack</button>' : ''}<span class="spacer"></span><button class="btn small" id="mx-reset">Reset</button></div>`
-    + pt.tracks.map((t, i) => `<div class="mx-row" data-slug="${esc(t.slug)}"></div><div class="mx-meter" data-meter="${i}"><i></i></div>`).join('');
+  const head = engineMode() === 'multi' ? '' : pt.mode === 'multi' && multiLoading()
+    ? ' · loading the multitrack <b id="mx-loadpct">' + loadPct() + '%</b> — the Mixdown plays meanwhile'
+    : ' · the Mixdown is playing — <button class="btn small" id="mx-use">Use the Multitrack</button>';
+  box.innerHTML = `<div class="mx-head"><b>Mixer</b>${head}<span class="spacer"></span><button class="btn small" id="mx-reset">Reset</button></div>`
+    + pt.tracks.map((t, i) => `<div class="mx-row" data-slug="${esc(t.slug)}"></div><div class="mx-meter" data-meter="${i}"><span><i></i></span></div>`).join('');
   pt.tracks.forEach(renderMixerRow);
+}
+const mixerSub = (t) => (t.failed ? 'failed — tap On to retry' : t.loading ? `loading ${Math.round((t.progress || 0) * 100)}%` : t.buffer ? (t.kind === 'stem' ? 'stem' : t.kind === 'cue' ? 'cue' : t.kind === 'part' ? 'part' : '') : 'not loaded');
+// Only the small status text, so a fader being dragged is never rebuilt under the finger.
+function renderMixerSub(t) {
+  const el = $(`#mixer .mx-row[data-slug="${CSS.escape(t.slug)}"] .mx-name small`);
+  if (el) el.textContent = mixerSub(t);
 }
 function renderMixerRow(t) {
   const row = $(`#mixer .mx-row[data-slug="${CSS.escape(t.slug)}"]`);
   if (!row) return;
   const m = mixerSetting(t.slug, t.kind);
-  const sub = t.failed ? 'failed — tap On to retry' : t.loading ? `loading ${Math.round((t.progress || 0) * 100)}%` : t.buffer ? (t.kind === 'stem' ? 'stem' : t.kind === 'cue' ? 'cue' : t.kind === 'part' ? 'part' : '') : 'not loaded';
+  const sub = mixerSub(t);
   row.classList.toggle('muted-row', !audible(t));
   row.innerHTML = `<span class="mx-color" style="background:${esc(t.color || '#888')}"></span>
     <span class="mx-name">${esc(t.label)}<small>${esc(sub)}</small></span>
@@ -942,20 +1040,34 @@ function mixerAction(slug, act, value) {
   if (act === 'solo') m.solo = !m.solo;              // additive: each S joins or leaves the solo group
   if (act === 'vol') m.vol = Number(value) <= -40 ? -60 : Number(value);
   applyGains();
-  for (const x of pt.tracks) { if (audible(x) && !x.buffer && engineMode() === 'multi') ensureTrack(x); }
+  for (const x of pt.tracks) { if (audible(x) && !x.buffer && !x.loading && (engineMode() === 'multi' || multiLoading())) ensureTrack(x); }
   if (act === 'vol') { const row = $(`#mixer .mx-row[data-slug="${CSS.escape(slug)}"] .mx-db`); if (row) row.textContent = `${m.vol <= -40 ? '-∞' : (m.vol > 0 ? '+' : '') + m.vol} dB`; }
   else pt.tracks.forEach(renderMixerRow);
   renderTransport();
 }
+// Meters as TSP Work: peak level in dBFS (-48 to 0 dB across the bar), about 25 times a
+// second. The green-yellow-red fill always spans the whole meter (so yellow and red only
+// show when the level really reaches them); a cover slides off it to show the level.
 const meterBuf = new Float32Array(512);
+let meterAt = 0;
 function meters() {
-  if (engineMode() !== 'multi') return;
+  const now = performance.now();
+  if (now - meterAt < 40) return;
+  meterAt = now;
+  const live = engineMode() === 'multi' && pt.playing;
   pt.tracks.forEach((t, i) => {
-    const bar = $(`#mixer [data-meter="${i}"] i`); if (!bar) return;
-    let peak = 0;
-    if (t.analyser && pt.playing && audible(t)) { t.analyser.getFloatTimeDomainData(meterBuf); for (const v of meterBuf) { const a = Math.abs(v); if (a > peak) peak = a; } }
-    t.meter = Math.max(peak, (t.meter || 0) * 0.9);
-    bar.style.transform = `scaleX(${Math.min(1, t.meter)})`;
+    const bar = $(`#mixer [data-meter="${i}"] span`); if (!bar) return;
+    let shown = 0, hot = false;
+    if (live && t.analyser && t.src && audible(t)) {
+      t.analyser.getFloatTimeDomainData(meterBuf);
+      let peak = 0; for (let k = 0; k < meterBuf.length; k++) { const v = Math.abs(meterBuf[k]); if (v > peak) peak = v; }
+      const dbfs = peak > 0 ? 20 * Math.log10(peak) : -60;
+      shown = Math.max(0, Math.min(1, (dbfs + 48) / 48));
+      hot = dbfs > -1;
+    }
+    const cover = (1 - shown).toFixed(3);
+    if (bar.dataset.cover !== cover) { bar.dataset.cover = cover; bar.firstElementChild.style.transform = `scaleX(${cover})`; }
+    if (hot !== bar.classList.contains('hot')) bar.classList.toggle('hot', hot);
   });
 }
 
@@ -1610,7 +1722,7 @@ function wireStatic() {
   seek.addEventListener('change', () => { const dur = room.following ? room.anchor?.duration || 0 : songDuration(); engineSeek(seek.value / 1000 * dur); seeking = false; });
   $('#tp-modes').addEventListener('click', (e) => {
     const b = e.target.closest('[data-mode]'); if (b) return setMode(b.dataset.mode);
-    if (e.target.closest('#tp-mixer')) { $('#mixer').hidden = !$('#mixer').hidden; renderMixer(); renderTransport(); if (!$('#mixer').hidden && engineMode() === 'multi') loadAudibleTracks(); }
+    if (e.target.closest('#tp-mixer')) { $('#mixer').hidden = !$('#mixer').hidden; renderMixer(); renderTransport(); }
   });
   const mx = $('#mixer');
   mx.addEventListener('click', (e) => {
@@ -2109,4 +2221,6 @@ async function encodeMp3(buf, onProgress) {
   return new Blob(out, { type: 'audio/mpeg' }).arrayBuffer();
 }
 
+// Test hook for the headless checks (only with ?debug in the address).
+if (/[?&]debug\b/.test(location.search)) window.__wc = { pt, engineMode, multiReady, enginePosition, heardPosition };
 boot().catch((e) => { console.error(e); $('#boot').textContent = `Could not start: ${e.message}`; });

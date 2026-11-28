@@ -225,8 +225,13 @@ body.following .tp-modes, body.following #tp-mixer { display: none; }
 .mx-solo.lit { background: #2f74c8; color: #fff; border-color: transparent; }
 .mx-fader { width: 100%; accent-color: var(--ink); }
 .mx-db { font-size: 11px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
-.mx-meter { grid-column: 2 / -1; height: 3px; border-radius: 2px; background: rgba(19,35,63,.08); overflow: hidden; margin-top: -2px; }
-.mx-meter i { display: block; height: 100%; width: 100%; transform-origin: 0 50%; transform: scaleX(0); background: linear-gradient(90deg, #2fb36b, #e3b23c 75%, var(--holly)); }
+.mx-meter { grid-column: 2 / -1; position: relative; height: 5px; border-radius: 2px; overflow: hidden; margin-top: -2px; background: rgba(19,35,63,.10); }
+/* As TSP Work: the coloured fill spans the whole meter (green to -14 dB, yellow from about
+   -7 dB, red near 0 dB); a cover slides off from the right to show the level. */
+.mx-meter span { position: absolute; inset: 0; background: linear-gradient(90deg, #2fb36b 0, #2fb36b 70%, #e3c43c 85%, #e5533d 100%); }
+.mx-meter span i { position: absolute; inset: 0; background: #e6ebf2; transform-origin: right center; transform: scaleX(1); will-change: transform; }
+.mx-meter span.hot { box-shadow: inset -3px 0 0 #ff4b3a; }
+.mode.pending { color: var(--gold-ink); background: var(--gold-soft); }
 .mx-row.muted-row .mx-name { opacity: .5; }
 .mx-row.loading .mx-name small::after { content: ' · loading…'; }
 
