@@ -130,6 +130,8 @@ Issues seen: White Christmas has **no Intro Que clip inside its range** (3300–
 
 ## 11. Decision log
 
+- **2026-11-28 (night):** Lyric line motion ignores Reduce Motion, like the welcome collage: Aaron wants the smooth TSP Work highlight on every device.
+
 - **2026-11-28 (night):** The welcome background animates fully even when a device has Reduce Motion on (Aaron's choice, so every performer sees the same thing).
 
 - **2026-11-28 (night):** Soft user base: performers are identified by the name they type (same name = same person on any device), with suggestions from names already used; no passwords. Usage is reported per person. The welcome is never shown again by itself after it has been answered.
@@ -137,6 +139,8 @@ Issues seen: White Christmas has **no Intro Que clip inside its range** (3300–
 - **2026-11-28:** Built from Caroline Practice `904582e`. Shared backend with `wc_` prefix, R2 `whitechristmas/`, own control surface on ports 47730/47731. **Aaron: no sign-in at all for performers** ("just join and practice"); a shared performer login was dropped before it was created. Only Aaron signs in, for Ableton Sync.
 
 ## 12. Changelog
+
+- **2026-11-28 (night):** Lyric highlight glides between lines (current line 1.1x, others ease back, 0.55 s, as TSP Work) even with Reduce Motion on; before, iPhones with Reduce Motion snapped. Text size button has a drawn icon again (its "Aa" text had been hidden by the icon-centring rule).
 
 - **2026-11-28 (night):** Running-order performers added to `wc_people` as name suggestions; Usage › By person lists only people who have opened the app, plus who hasn't yet.
 
