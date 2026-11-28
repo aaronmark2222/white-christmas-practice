@@ -1,6 +1,6 @@
 # White Christmas Practice — App Plan (master document)
 
-_Last reconciled: **2026-11-28** (first build) · cache markers `app.js?v=20261128-1`, `styles.css?v=20261128-1`, `als.js?v=20261128-1`, `sw.js` (cache `wc-app-shell-v1`) · repo `main` = `gh-pages` · Supabase migrations `20261128114712_white_christmas_practice_init`, `20261128114736_white_christmas_practice_analytics`, `20261128114746_white_christmas_practice_open_access` · Edge Function `wc-audio` **v1** (verify_jwt off; deployed source = repo) · control surface **WhiteChristmasSync 1.0** (not yet installed) · based on Caroline Practice commit `904582e`._
+_Last reconciled: **2026-11-28** (first build) · cache markers `app.js?v=20261128-2`, `styles.css?v=20261128-2`, `als.js?v=20261128-2`, `sw.js` (cache `wc-app-shell-v1`) · repo `main` = `gh-pages` · Supabase migrations `20261128114712_white_christmas_practice_init`, `20261128114736_white_christmas_practice_analytics`, `20261128114746_white_christmas_practice_open_access` · Edge Function `wc-audio` **v1** (verify_jwt off; deployed source = repo) · control surface **WhiteChristmasSync 1.0** (not yet installed) · based on Caroline Practice commit `904582e`._
 
 The single source of truth for resuming work on **White Christmas Practice**. Read sections 0–4 before changing anything. Live code and databases win over this file; this file wins over memory.
 

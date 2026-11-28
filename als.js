@@ -151,6 +151,9 @@ export function parseAlsXml(xml, DOMParserImpl = globalThis.DOMParser) {
     const label = titleCase(t.name.replace(/\[(tiny|small|medium|large|huge)\]/ig, '').split(/\s+\+/)[0].trim());
     return { slug: slugify(label), label, color: hexColor(t.color), clips: t.clips };
   });
+  // Lyrics first, then Chords, then the rest in set order (Aaron: default track Lyrics, then Chords)
+  const rank = (t) => (t.slug === 'lyrics' ? 0 : t.slug === 'chords' ? 1 : 2);
+  lyricTracks.sort((x, y) => rank(x) - rank(y));
   const sectionTrack = tracks.find((t) => /^SECTIONS\b/i.test(t.name));
   if (!sectionTrack) warnings.push('No SECTIONS track found.');
   const chordsTrack = lyricTracks.find((t) => /chord/i.test(t.label)) || lyricTracks[0];
