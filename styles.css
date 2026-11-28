@@ -158,7 +158,8 @@ body.ly-L { --ly-size: clamp(28px, 4.3vw, 58px); } body.ly-XL { --ly-size: clamp
 .ly-dot { width: .42em; height: .42em; border-radius: 50%; background: rgba(255,255,255,.2); transition: background .2s ease, transform .2s ease; }
 .ly-dot.on { background: #fff; transform: scale(1.15); }
 .ly-track-lyrics .ly-line { margin: .12em 0; font-size: 1.12em; }
-@media (prefers-reduced-motion: reduce) { .ly-line, .ly-dots, .ly-dot { transition: none !important; } }
+/* Lyrics glide on every device, Reduce Motion included (Aaron, 28 Nov): the current line grows to 1.1x
+   and the others ease back over 0.55 s, exactly as TSP Work. */
 
 /* full-screen lyrics: the same plain box filling the screen; neutral dark controls */
 body.fs { background: #0b0b0c; }
