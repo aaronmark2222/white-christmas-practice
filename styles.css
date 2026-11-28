@@ -321,7 +321,7 @@ body.view-sync .song-select { display: none; }
 .welcome::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(ellipse 46% 58% at 50% 52%, rgba(244,247,252,.94), rgba(244,247,252,.55) 62%, rgba(244,247,252,0) 100%); }
 .wel-stage { z-index: 2; }
 .wc-col { flex: none; width: 270px; display: flex; flex-direction: column; gap: 22px; animation: wcRoll var(--dur, 80s) linear infinite; animation-delay: var(--delay, 0s); will-change: transform; }
-.wc-col.far { width: 240px; opacity: .7; filter: blur(.6px); }
+.wc-col.far { width: 240px; opacity: .7; }
 .wc-col.near { width: 290px; }
 @keyframes wcRoll { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, calc(-50% - 11px), 0); } }
 .wc-tile { flex: none; border-radius: 16px; padding: 14px 16px; font-size: 13px; box-shadow: 0 10px 30px rgba(19,35,63,.12); overflow: hidden; }
@@ -390,7 +390,9 @@ body.view-sync .song-select { display: none; }
 .wc-room .wc-av { display: flex; } .wc-room .wc-av i { width: 24px; height: 24px; margin-left: -6px; border-radius: 50%; border: 2px solid #fff; display: grid; place-items: center; font-style: normal; font-size: 10px; font-weight: 700; color: #fff; animation: wcBob 3s ease-in-out infinite; animation-delay: calc(var(--i) * -.6s); }
 @keyframes wcBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 .wc-sync { color: #1c6b46; font-size: 11px; font-weight: 600; }
-@media (prefers-reduced-motion: reduce) { .wel-collage *, .wc-col { animation: none !important; } }
+/* "Reduce Motion" on (common on iPhones): the background still drifts, but slowly, all columns at
+   one speed (no parallax), and the tiles' own animations stand still. */
+@media (prefers-reduced-motion: reduce) { .wel-collage .wc-tile, .wel-collage .wc-tile * { animation: none !important; } .wc-col { animation-duration: var(--dur-calm, 160s) !important; } }
 @media (max-width: 640px) { .wc-col { width: 220px; } .wc-col.far { width: 200px; } .wc-col.near { width: 230px; } .wel-collage { gap: 14px; inset: -10% -40%; } }
 
 .wel-stage { position: relative; display: grid; justify-items: center; gap: 18px; width: min(440px, 100%); }

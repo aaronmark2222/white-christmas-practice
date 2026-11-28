@@ -5,7 +5,7 @@
 // plays and the others follow. The admin (Aaron) has an Ableton Sync page that reads the
 // .als (songs from locators, +LYRICS tracks, SECTIONS) and uploads the exported audio to R2.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.52.0';
-import { parseAlsFile } from './als.js?v=20261128-12';
+import { parseAlsFile } from './als.js?v=20261128-13';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -205,7 +205,8 @@ function buildWelcomeCollage() {
   const depths = ['far', '', 'near', '', 'far', 'near', '', 'far'];
   const speeds = { far: 12, '': 18, near: 25 };   // px per second: nearer columns move faster (parallax)
   box.innerHTML = Array.from({ length: n }, (_, c) => `<div class="wc-col ${depths[c % depths.length]}"></div>`).join('');
-  const need = innerHeight * 1.35;
+  // just over a screen of tiles per copy (smaller layers on phones, so iOS keeps them animating)
+  const need = innerHeight * (wide < 640 ? 1.15 : 1.35);
   $$('.wc-col', box).forEach((col, c) => {
     let html = '', k = c * 3;
     col.innerHTML = '';
@@ -216,6 +217,7 @@ function buildWelcomeCollage() {
     const depth = depths[c % depths.length];
     const dur = copy / speeds[depth];
     col.style.setProperty('--dur', `${dur.toFixed(1)}s`);
+    col.style.setProperty('--dur-calm', `${(copy / 9).toFixed(1)}s`);   // "Reduce Motion": one slow speed
     col.style.setProperty('--delay', `${(-Math.random() * dur).toFixed(1)}s`);
   });
 }
@@ -675,7 +677,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-12';
+const APP_VERSION = '20261128-13';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
