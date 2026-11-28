@@ -1,0 +1,118 @@
+# White Christmas Practice — App Plan (master document)
+
+_Last reconciled: **2026-11-28** (first build) · cache markers `app.js?v=20261128-1`, `styles.css?v=20261128-1`, `als.js?v=20261128-1`, `sw.js` (cache `wc-app-shell-v1`) · repo `main` = `gh-pages` · Supabase migrations `20261128114712_white_christmas_practice_init`, `20261128114736_white_christmas_practice_analytics`, `20261128114746_white_christmas_practice_open_access` · Edge Function `wc-audio` **v1** (verify_jwt off; deployed source = repo) · control surface **WhiteChristmasSync 1.0** (not yet installed) · based on Caroline Practice commit `904582e`._
+
+The single source of truth for resuming work on **White Christmas Practice**. Read sections 0–4 before changing anything. Live code and databases win over this file; this file wins over memory.
+
+---
+
+## 0. How to use and update this file
+
+**Resume checklist**
+1. Read sections 0–4.
+2. Check live state: `git log --oneline | head` on `aaronmark2222/white-christmas-practice` (`main` and `gh-pages` on the same commit); Supabase `list_migrations` / `list_tables` (project `hzvfrvjuqvmkeqbrgmqu`, `wc_*` only); `list_edge_functions` (`wc-audio`).
+3. The Mac folder `/Users/aaron/Claude Folders/White Christmas` is a clone of the repo and must match it.
+
+**"Update App Plan" (Aaron's trigger phrase)**
+1. Commit and push everything to `main`, then publish: `git push origin main:gh-pages`.
+2. Compare the live Supabase `wc_` schema and migrations with `supabase/migrations/`; save any missing SQL.
+3. Compare the deployed `wc-audio` source (`get_edge_function`) with `supabase/functions/wc-audio/index.ts`.
+4. Pull the Mac clone so it matches GitHub.
+5. Update this file (header, changed sections, decision log, known issues, changelog), commit "Update App Plan (<date>)", push, publish, and save it to the claude.ai Project "White Christmas Practice App" as `claude/APP_PLAN.md`.
+6. Tell Aaron in a few lines what changed.
+
+## 1. What it is
+
+A practice player for the performers of **White Christmas 2K26** (show on **1 Dec 2026**; practice from 28 Nov). Aaron (bassist / playback engineer) runs the backing tracks from Ableton Live + AbleSet and is the admin. Cloned from Caroline Practice (`904582e`), which is a cut-down clone of TSP Work. Only:
+
+1. **Practice** — **no sign-in** (Aaron, 28 Nov): open the link and practise. Song list from the set's locators; Mixdown or Multitrack; AbleSet-style lyrics and chords in time (full screen, text sizes); live Key / BPM / Bar.Beat; Group practice rooms; Offline audio; Usage analytics (per device).
+2. **Ableton Sync** — admin only (Aaron signs in with his TSP Work email/password via account menu › Admin sign in): Read set → Save; Export from Ableton (WhiteChristmasSync); manual upload; practice-audio grid; Usage report.
+
+## 2. Systems and data flow
+
+```text
+GitHub (public) aaronmark2222/white-christmas-practice ── gh-pages ──► https://aaronmark2222.github.io/white-christmas-practice/
+Supabase hzvfrvjuqvmkeqbrgmqu (shared with TSP Work and Caroline Practice)
+   tables wc_users, wc_songs, wc_meta, wc_sessions, wc_plays, wc_events (+ views wc_usage_*), fn wc_log()
+   Edge Fn wc-audio (R2 keys = existing project secrets) ── presigned URLs ── Cloudflare R2 bucket tsp-practice, prefix whitechristmas/
+   Realtime broadcast channels wc-room-<CODE> (group practice)
+Ableton set /Users/aaron/Desktop/WHITE CHRISTMAS Project/WHITE CHRISTMAS.als ── read in the browser on the Sync page (als.js)
+Sync page (Aaron's Mac) ── https://127.0.0.1:47731 / http://127.0.0.1:47730 ──► WhiteChristmasSync control surface inside Live
+```
+
+- **WhiteChristmasSync is separate** from TSPWork and CarolineSync (own folder, ports 47730/47731, own log). All three can be selected in Live at once.
+- **Isolation:** every object is `wc_`-prefixed; R2 under `whitechristmas/` (TSP lists only `songs/`, Caroline only `caroline/`). Browser keys `wc-…` (sign-in `wc-auth-v1`) because all three apps share the origin `aaronmark2222.github.io`; service worker scope `/white-christmas-practice/`, caches `wc-app-shell-v1`, `wc-practice-audio-v1`.
+
+## 3. Locations and identifiers
+
+| Thing | Value |
+|---|---|
+| Repo | `aaronmark2222/white-christmas-practice` (public) |
+| Mac folder | `/Users/aaron/Claude Folders/White Christmas` — git clone + git-ignored `private/` |
+| Live site | https://aaronmark2222.github.io/white-christmas-practice/ |
+| Ableton project | `/Users/aaron/Desktop/WHITE CHRISTMAS Project/WHITE CHRISTMAS.als` (Aaron saves it; the app never writes it) |
+| Export folder | `~/Desktop/WHITE CHRISTMAS Exports` |
+| Supabase | `hzvfrvjuqvmkeqbrgmqu`; publishable key in `app.js` (public by design) |
+| Edge Function | `wc-audio`, verify_jwt **off**: `list`, `urls {song}` (anyone); `upload`, `finalize`, `delete`, `upload_batch` (admin: caller's JWT must pass `wc_is_admin`) |
+| WhiteChristmasSync | `~/Music/Ableton/User Library/Remote Scripts/WhiteChristmasSync/` (`__init__.py`, `whitechristmassync.py`, `exporter.py`, plus `whitechristmassync-localhost.crt/.key` = copies of CarolineSync's trusted 127.0.0.1 certificate, never committed). HTTP 47730, HTTPS 47731. Admin token checked with `rpc/wc_is_admin`; exports only while `WHITE CHRISTMAS.als` is open and Live is stopped; uploads only to `whitechristmas/` |
+| R2 keys | `whitechristmas/<song-slug>/<track-slug>.<m4a|mp3|wav>` |
+| Admin | Aaron, `aaronmark2222@gmail.com` (TSP Work login), row in `wc_users` role `admin` |
+
+## 4. Standing rules
+
+1. Keep it small: only Practice and Ableton Sync.
+2. Install, commit and publish straight away; bump `?v=` markers (index.html, the `als.js` import and `APP_VERSION` in app.js) on every frontend change; `node --check` before pushing; `git push origin main:gh-pages`; keep the Mac folder identical to GitHub.
+3. Never put passwords, R2 keys or the service-role key in the repo.
+4. RLS is the security boundary. Never edit TSP Work, Caroline Practice or any non-`wc_` Supabase object; never delete anything TSP Work uses.
+5. Never modify the `.als`; warn Aaron about problems in it.
+6. Explain things plainly; Aaron is not a programmer.
+
+## 5. Database (`wc_`, all RLS)
+
+Same tables as Caroline (`cp_` → `wc_`), plus open access:
+
+| Object | Purpose / access |
+|---|---|
+| `wc_users` | admin rows only (Aaron). Role `admin` / `performer` |
+| `wc_songs`, `wc_meta` | set data (as Caroline; `lyrics.meters` added, see §6). **Readable by anyone** (anon policy); written by admin |
+| `wc_sessions`, `wc_plays`, `wc_events` | usage analytics as Caroline; `user_id` may be empty (performers). Read: admin only |
+| `wc_log(table, rows)` | security definer; the only way rows are written. Inserts or updates rows; an existing row is only updated by the same `device_id`; `user_id` comes from the caller's sign-in, never the request. Max 200 rows / 400 kB per call |
+| views `wc_usage_daily/devices/songs` | security-invoker summaries (IST days) |
+
+## 6. Frontend (differences from Caroline)
+
+- **No sign-in:** `boot()` opens as a guest (`state.user = {id:null, guest:true}`, member `Performer`). Account menu: Name this device, Admin sign in (overlay form, Cancel). A signed-in account that is not a `wc_users` admin is signed out locally and continues as a guest. Admin sign-in/out reloads the page.
+- **Practice tracks** (`als.js PRACTICE_TRACKS`, matched by name start inside their group): `stems-vocals/drums/bass/others` (STEMS), `clicks` (CPC › CLICK Live), `prompts` = CPC › PROMPTS + Vocal Prompts + Intro Que rendered **together** into one file; plus `mixdown`. Each element carries `tracks` (set track names) for the exporter. **All tracks start On** in the Multitrack mixer (stems are the music).
+- **Locators:** names without letters/digits (`>`) are ignored entirely (they neither start nor end a song); names trimmed; only `SONG END`/`END` ends the set (Caroline's reader also treated "END OF THE BEGINNING" as the end).
+- **Bar.Beat:** `lyrics.meters = [[song beat, num, den], …]`; `barBeat()` counts bars across meter changes and beats in the meter's unit (6/8 → 1–6, 3/4 → 1–3, 2/4 → 1–2), song-relative.
+- Lyrics labels drop AbleSet size tags (`[tiny]`); empty `+LYRICS` tracks never appear (only tracks with lines in a song are listed).
+- Everything else (offline audio, rooms with self-healing, analytics queue, usage report, manual upload, exporter UI) is Caroline's code with `cp` → `wc`.
+
+## 7. The Ableton set (read 28 Nov 2026)
+
+15 songs (locators), 0–6684 beats; `SONG END` at 6684; four `>` markers (1698, 1738, 2183, 2192) ignored. Tempo changes only at song starts. Meters: Oh Holy Night and Phoolon Se Pyaara 6/8, Silent Night 3/4, End Of The Beginning single 2/4 bars at 1576 and 1806, **Helu Dootha Sainya six single 2/4 bars** (song beats 236, 254, 272, 390, 408, 426 — SET_NOTES listed two). Lyrics: Lyrics (default), Chords, Guitar (one clip, Mary Did You Know); SECTIONS.
+
+Issues seen: White Christmas has **no Intro Que clip inside its range** (3300–3684) in the saved set (Intro Que clips at 3684 and 3692 belong to Phoolon Se Pyaara); ~250 samples are referenced from the TSP LIVE MASTER PROJECT folder (Collect All and Save would make the project self-contained); Chords has one clip only in White Christmas, Gloria, Ah Ha Enchi.
+
+## 8. Runbooks
+
+- **Frontend change:** edit → `cp app.js /tmp/a.mjs && node --check /tmp/a.mjs` → bump `?v=` → commit → `git push origin main && git push origin main:gh-pages` → pull the Mac clone.
+- **Usage SQL:** `select * from wc_usage_daily order by day desc;` · `select * from wc_usage_devices;` · `select * from wc_usage_songs;` · errors: `select at, kind, device_id, song_slug, detail from wc_events where kind like '%error%' or kind = 'play_blocked' order by at desc;`
+- **New set version:** Ableton Sync → Read set → Save; re-export changed songs.
+
+## 9. Testing
+
+`python3 -m unittest discover -s tools/ableton-remote-script/tests` (link guard, open-set guard, combined Prompts plan incl. muted Intro Que, locator moved). Headless browser checks as Caroline (§9 there).
+
+## 10. Known issues / not yet checked
+
+- WhiteChristmasSync not installed yet; no audio exported yet.
+- Anyone with the link can play and download the audio (by design: no sign-in).
+
+## 11. Decision log
+
+- **2026-11-28:** Built from Caroline Practice `904582e`. Shared backend with `wc_` prefix, R2 `whitechristmas/`, own control surface on ports 47730/47731. **Aaron: no sign-in at all for performers** ("just join and practice"); a shared performer login was dropped before it was created. Only Aaron signs in, for Ableton Sync.
+
+## 12. Changelog
+
+- **2026-11-28:** Created.
