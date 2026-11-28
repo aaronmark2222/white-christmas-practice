@@ -5,7 +5,7 @@
 // plays and the others follow. The admin (Aaron) has an Ableton Sync page that reads the
 // .als (songs from locators, +LYRICS tracks, SECTIONS) and uploads the exported audio to R2.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.52.0';
-import { parseAlsFile } from './als.js?v=20261128-4';
+import { parseAlsFile } from './als.js?v=20261128-5';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -397,7 +397,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-4';
+const APP_VERSION = '20261128-5';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -968,77 +968,196 @@ function lyricsTrackChoice(song) {
   const want = lget('wc-ly-track', 'lyrics');
   return tracks.find((t) => t.slug === want) || tracks.find((t) => t.slug === 'lyrics') || tracks[0] || null;
 }
-function chordHtml(text) {
-  // AbleSet clip-name syntax: [X] chord box, "[Key:] [C]" key line, "\" line break, (text) stays plain.
-  // A "[Key:] [X]" marker can start a line that also has lyrics or chords (a key change mid-song):
-  // it becomes a key badge, and the rest of the line is shown as usual.
-  let s = esc(String(text));
-  s = s.replace(/\[Key:\]\s*\[([^\]]+)\]\s*(\\\s*)?/g, (m, k) => `<span class="ly-keyline">Key ${k.trim()}</span>${m.includes('\\') ? '<br>' : ' '}`);
-  s = s.replace(/\\/g, '<br>');
-  s = s.replace(/\[([^\]]*)\]/g, (m, c) => (c === '>' || c === '<' ? '' : `<span class="ly-chord">${c}</span>`));
-  return s.replace(/^(<br>)+|(<br>)+$/g, '');
+// ---- Lyrics drawn exactly as TSP Work draws them (its "AbleSet look", ported read-only from
+// tsp-band-app-live app.js 28 Nov 2026): chords above the words in small boxes, "[Key:] [E]" as
+// "Key:  E", "\" line breaks, (notes), **bold**/*italic*, [colour] at the start of a clip, sections
+// as pills in the clip colour, count dots under a section while nothing is on the track, line
+// colours from the set (very dark ones lifted to read on black). No White Christmas theme here.
+const ABLESET_COLORS = { gray: '#9ca3af', red: '#f87171', orange: '#fb923c', amber: '#fbbf24', yellow: '#facc15', lime: '#a3e635', green: '#4ade80', emerald: '#34d399', teal: '#2dd4bf', cyan: '#22d3ee', sky: '#38bdf8', blue: '#60a5fa', indigo: '#818cf8', violet: '#a78bfa', purple: '#c084fc', fuchsia: '#e879f9', pink: '#f472b6', rose: '#fb7185' };
+function lyricInk(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return '';
+  const n = parseInt(m[1], 16);
+  let [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  if (lum < 0.45) {
+    const k = Math.min(0.75, (0.45 - lum) / (1 - lum) + 0.15);
+    [r, g, b] = [r, g, b].map((v) => Math.round(v + (255 - v) * k));
+  }
+  return `rgb(${r}, ${g}, ${b})`;
+}
+function lyricLineMeta(text) {
+  let raw = String(text || '').replace(/\[\s*[<>]\s*\]/g, '');
+  let color = '';
+  const c = /^\s*\[\s*([a-z]+)\s*\]\s*/i.exec(raw);
+  if (c && ABLESET_COLORS[c[1].toLowerCase()]) { color = ABLESET_COLORS[c[1].toLowerCase()]; raw = raw.slice(c[0].length); }
+  raw = raw.replace(/\[\s*(?:full|scroll)\s*\]/gi, '').replace(/\[img:[^\]]+\]/gi, '');
+  return { text: raw, color };
+}
+function lyricMarkdown(str, md) {
+  return String(str || '').split(/(\*\*|\*)/).map((piece) => {
+    if (piece === '**') { md.b = !md.b; return ''; }
+    if (piece === '*') { md.i = !md.i; return ''; }
+    if (!piece) return '';
+    const html = esc(piece).replace(/\(([^)]*)\)/g, '<span class="ly-note">($1)</span>');
+    return (md.b ? '<b>' : '') + (md.i ? '<i>' : '') + html + (md.i ? '</i>' : '') + (md.b ? '</b>' : '');
+  }).join('');
+}
+function lyricLineHtml(text) {
+  let raw = lyricLineMeta(text).text;
+  // "[Key:] [E]" (possibly followed by more, e.g. "\ [A-C#/G#] ...") shows as "Key: E".
+  let keyHtml = '';
+  const keyMatch = raw.match(/^\s*\[Key:\]\s*\[([^\]]+)\]\s*/);
+  if (keyMatch) {
+    keyHtml = `<span class="ly-key">Key:&nbsp; <b>${esc(keyMatch[1])}</b></span>`;
+    raw = raw.slice(keyMatch[0].length);
+    if (!raw.trim()) return keyHtml;
+    raw = raw.replace(/^\s*\\{1,2}\s*/, '');
+    keyHtml += '<span class="ly-br"></span>';
+  }
+  const parts = [];
+  let last = 0, pendingChord = null, m;
+  const re = /\[([^\]\s]+)\]/g;
+  const pushText = (str) => {
+    const pieces = String(str || '').split(/\s*\\{1,2}\s*/);
+    pieces.forEach((piece, i) => {
+      if (i > 0) { if (pendingChord !== null) { parts.push({ chord: pendingChord, text: '' }); pendingChord = null; } parts.push({ br: true }); }
+      if (!piece && pendingChord === null) return;
+      parts.push({ chord: pendingChord, text: piece });
+      pendingChord = null;
+    });
+  };
+  while ((m = re.exec(raw))) {
+    pushText(raw.slice(last, m.index));
+    if (pendingChord !== null) parts.push({ chord: pendingChord, text: '' });
+    pendingChord = m[1].trim();
+    last = re.lastIndex;
+  }
+  pushText(raw.slice(last));
+  if (pendingChord !== null) parts.push({ chord: pendingChord, text: '' });
+  const kept = []; let row = [];
+  const flush = () => { if (row.some((p) => p.chord != null || String(p.text || '').trim())) { if (kept.length) kept.push({ br: true }); kept.push(...row); } row = []; };
+  for (const p of parts) { if (p.br) flush(); else row.push(p); }
+  flush();
+  const chordOnly = kept.every((p) => p.br || !String(p.text || '').trim());
+  const md = { b: false, i: false };
+  let rowStart = 0;
+  for (let i = 0; i <= kept.length; i += 1) {
+    if (i === kept.length || kept[i].br) {
+      const r = kept.slice(rowStart, i);
+      const noWords = r.every((p) => !String(p.text || '').trim());
+      r.forEach((p) => { p.rowChordOnly = noWords; });
+      rowStart = i + 1;
+    }
+  }
+  return keyHtml + kept.map((p) => {
+    if (p.br) return '<span class="ly-br"></span>';
+    const words = lyricMarkdown(p.text, md);
+    if (p.chord === null || p.chord === undefined) return `<span class="ly-seg"><span class="ly-word">${words}</span></span>`;
+    return `<span class="ly-seg ${chordOnly || p.rowChordOnly ? 'ly-chord-only' : ''}"><span class="ly-chord">${esc(p.chord)}</span><span class="ly-word">${words || '&nbsp;'}</span></span>`;
+  }).join('');
+}
+// Beats between two song times, from the tempo map (for the count dots).
+function lyricsBeatsBetween(t0, t1) {
+  const map = state.song?.lyrics?.tempo?.length ? state.song.lyrics.tempo : [[0, state.song?.bpm || 120]];
+  const bpmAt = (t) => { let bpm = map[0][1]; for (const [pt, v] of map) { if (pt <= t) bpm = v; else break; } return bpm; };
+  let beats = 0;
+  for (let t = t0; t < t1; t += 0.05) beats += (Math.min(0.05, t1 - t) * bpmAt(t)) / 60;
+  return beats;
+}
+function lyricsDotCount(t0, t1) {
+  if (!(t1 > t0)) return 0;
+  const beats = lyricsBeatsBetween(t0, t1);
+  if (beats < 2.9) return 0;                                  // only gaps of 3 counts or more
+  if (beats <= 8.1) return Math.max(1, Math.round(beats));    // one per beat
+  return Math.min(4, Math.max(1, Math.round(beats / 4)));     // longer: one per bar, at most four
+}
+function lyricsDots(box, t) {
+  box.querySelectorAll('.ly-dots').forEach((row) => {
+    const t0 = Number(row.dataset.t), t1 = Number(row.dataset.t1), dots = row.children;
+    const phase = t < t0 ? 'before' : t >= t1 - 0.08 ? 'after' : 'live';
+    const lit = phase === 'live' ? Math.floor(((t - t0) / (t1 - t0)) * dots.length) + 1 : 0;
+    const key = `${phase}${lit}`;
+    if (row.dataset.lit === key) return;
+    row.dataset.lit = key;
+    [...dots].forEach((dot, i) => dot.classList.toggle('on', i < lit));
+    row.classList.toggle('live', phase === 'live');
+    row.classList.toggle('gone', phase !== 'live');
+  });
 }
 function renderLyrics() {
   const song = state.song, box = $('#lyrics');
-  const tracks = song?.lyrics?.tracks || [];
+  const tracks = (song?.lyrics?.tracks || []).filter((t) => t.lines?.length);
   const cur = lyricsTrackChoice(song);
   $('#ly-tracks').innerHTML = tracks.map((t) => `<button class="ly-chip ${t === cur ? 'active' : ''}" data-ly="${esc(t.slug)}"><i style="background:${esc(t.color || '#888')}"></i>${esc(t.label)}</button>`).join('');
   lyLines = []; lySections = []; lyCurrent = -1; lyCurrentSec = -1;
+  box.className = `lyrics ly-track-${cur?.slug || 'none'}`;
   if (!song) { box.innerHTML = '<div class="ly-empty">Choose a song.</div>'; return; }
+  // Sections and lines merged by time. A line goes under the section holding most of its clip;
+  // [>] in the clip forces it under the later section, [<] under the earlier one.
+  const items = [];
   const sections = (song.lyrics?.sections || []).slice().sort((a, b) => a.t - b.t);
+  sections.forEach((sec, k) => items.push({ type: 'section', t: sec.t, at: sec.t, rank: 1, name: sec.name, c: sec.c, k }));
   const lines = (cur?.lines || []).slice().sort((a, b) => a.t - b.t);
-  // a line goes under the section holding most of it
-  const secOf = (l) => {
-    let best = -1, most = -1;
-    sections.forEach((s, i) => {
-      const end = i + 1 < sections.length ? sections[i + 1].t : Infinity;
-      const ov = Math.min(l.e, end) - Math.max(l.t, s.t);
-      if (ov > most) { most = ov; best = i; }
-    });
-    return best;
-  };
-  const groups = sections.map(() => []); const loose = [];
-  for (const l of lines) { const i = secOf(l); (i >= 0 ? groups[i] : loose).push(l); }
-  const ly = song.lyrics || {}, keys = ly.keys || [];
-  const meter = ly.meters?.length ? [...new Set(ly.meters.map((m) => `${m[1]}/${m[2]}`))].join(' · ') : ly.sig ? `${ly.sig[0]}/${ly.sig[1]}` : '';
-  const keyInfo = keys.length ? `Key ${keys[0].key}${keys.slice(1).map((k) => ` → ${k.key} at ${fmt(k.t)}`).join('')}` : 'Key not marked';
-  let html = `<div class="ly-title">${esc(songTitle(song).toUpperCase())}</div>
-    <div class="ly-key">${esc([song.who, keyInfo, song.bpm ? song.bpm + ' BPM' : '', meter].filter(Boolean).join(' · '))}</div>`;
-  const lineHtml = (l) => { lyLines.push(l); return `<div class="ly-line" data-i="${lyLines.length - 1}" style="--c:${esc(l.c || '#fff')}">${chordHtml(l.text)}</div>`; };
-  loose.forEach((l) => { html += lineHtml(l); });
-  sections.forEach((s, i) => {
-    lySections.push(s);
-    html += `<div class="ly-section" data-s="${i}" style="--sec:${esc(shade(s.c))}">${esc(s.name)}</div>`;
-    groups[i].forEach((l) => { html += lineHtml(l); });
+  lines.forEach((line, i) => {
+    const text = String(line.text || '');
+    const forceNext = /\[\s*>\s*\]/.test(text), forcePrev = /\[\s*<\s*\]/.test(text);
+    const end = Number.isFinite(line.e) ? line.e : line.t;
+    const boundary = sections.find((sec) => sec.t >= line.t - 0.01 && sec.t < end - 0.01);
+    let at = line.t, rank = 2;
+    if (boundary) {
+      const inNext = forceNext ? true : forcePrev ? false : (end - boundary.t) > (boundary.t - line.t);
+      at = boundary.t; rank = inNext ? 2 : 0;
+    }
+    items.push({ type: 'line', t: line.t, e: line.e, at, rank, text, c: line.c, i });
   });
+  items.sort((a, b) => a.at - b.at || a.rank - b.rank || a.t - b.t);
+  const all = [];
+  items.forEach((it, i) => {
+    all.push(it);
+    if (it.type !== 'section') return;
+    const nextT = items[i + 1]?.t ?? (song.duration_seconds || it.t);
+    const n = lyricsDotCount(it.t, nextT);
+    if (n) all.push({ type: 'dots', t: it.t, t1: nextT, n });
+  });
+  lyLines = lines; lySections = sections;
+  let html = `<div class="ly-title">${esc(songTitle(song))}</div>`;
+  for (const it of all) {
+    if (it.type === 'dots') html += `<div class="ly-dots" data-t="${it.t}" data-t1="${it.t1}">${'<span class="ly-dot"></span>'.repeat(it.n)}</div>`;
+    else if (it.type === 'section') html += `<div class="ly-section" data-s="${it.k}" data-t="${it.t}"${/^#[0-9a-f]{6}$/i.test(it.c || '') ? ` style="--sec-color:${it.c}"` : ''}>${esc(it.name)}</div>`;
+    else {
+      const meta = lyricLineMeta(it.text);
+      const ink = meta.color || lyricInk(it.c);
+      html += `<div class="ly-line" data-i="${it.i}" data-t="${it.t}"${ink ? ` style="--ly-ink:${ink}"` : ''}>${lyricLineHtml(it.text)}</div>`;
+    }
+  }
   if (!lines.length && !sections.length) html += '<div class="ly-empty">No lyrics for this song.</div>';
   box.innerHTML = html;
-  box._lineEls = $$('.ly-line', box); box._secEls = $$('.ly-section', box);
+  box._lineEls = lines.map((_, i) => box.querySelector(`.ly-line[data-i="${i}"]`));
+  box._secEls = sections.map((_, k) => box.querySelector(`.ly-section[data-s="${k}"]`));
   $('#lyrics-scroll').scrollTop = 0;
   lyricsJumpScroll = true;
 }
-function shade(hex) {
-  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return '#3a4a63';
-  const n = parseInt(hex.slice(1), 16); const f = 0.62;
-  const r = Math.round(((n >> 16) & 255) * f), g = Math.round(((n >> 8) & 255) * f), b = Math.round((n & 255) * f);
-  return `rgb(${r},${g},${b})`;
-}
 function lyricsUpdate(pos) {
   const box = $('#lyrics'); const els = box._lineEls || [];
-  let cur = -1;
-  for (let i = 0; i < lyLines.length; i++) { if (lyLines[i].t <= pos + 0.08 && pos < lyLines[i].e) cur = i; }
-  let next = -1;
-  if (cur < 0) for (let i = 0; i < lyLines.length; i++) if (lyLines[i].t > pos) { next = i; break; }
-  let sec = -1; for (let i = 0; i < lySections.length; i++) if (lySections[i].t <= pos + 0.08) sec = i;
+  lyricsDots(box, pos);
+  let idx = -1;
+  for (let i = 0; i < lyLines.length; i++) { if (lyLines[i].t <= pos + 0.05) idx = i; else break; }
+  const inside = idx >= 0 && pos < lyLines[idx].e;
+  const cur = inside ? idx : -1;
+  const next = inside ? -1 : idx + 1 < lyLines.length ? idx + 1 : -1;
+  let sec = -1; for (let i = 0; i < lySections.length; i++) if (lySections[i].t <= pos + 0.05) sec = i;
   if (cur !== lyCurrent || next !== lyUpdateNext || lyricsJumpScroll) {
-    els.forEach((el, i) => { el.classList.toggle('current', i === cur); el.classList.toggle('next', i === next); });
+    els.forEach((el, i) => { if (!el) return; el.classList.toggle('current', i === cur); el.classList.toggle('next', i === next); el.classList.toggle('past', i < (cur >= 0 ? cur : next >= 0 ? next : lyLines.length)); });
     lyCurrent = cur; lyUpdateNext = next;
     const target = els[cur >= 0 ? cur : next] || (box._secEls || [])[sec];
     if (target) scrollLyricsTo(target);
   }
-  if (sec !== lyCurrentSec) {
-    (box._secEls || []).forEach((el, i) => el.classList.toggle('current', i === sec && cur < 0));
-    lyCurrentSec = sec;
+  // The section under the playhead is marked only while no line is live (as TSP Work).
+  const showSec = cur < 0 ? sec : -1;
+  if (showSec !== lyCurrentSec) {
+    (box._secEls || []).forEach((el, i) => el?.classList.toggle('current', i === showSec));
+    lyCurrentSec = showSec;
   }
   lyricsJumpScroll = false;
 }
@@ -1457,7 +1576,7 @@ function wireStatic() {
   $('#ly-tracks').addEventListener('click', (e) => { const b = e.target.closest('[data-ly]'); if (!b) return; lset('wc-ly-track', b.dataset.ly); renderLyrics(); });
   $('#lyrics').addEventListener('click', (e) => {
     const l = e.target.closest('.ly-line'); const s = e.target.closest('.ly-section');
-    if (l) engineSeek(lyLines[+l.dataset.i].t); else if (s) engineSeek(lySections[+s.dataset.s].t);
+    if (l) engineSeek(+l.dataset.t); else if (s) engineSeek(+s.dataset.t);
     else if (document.body.classList.contains('fs')) document.body.classList.toggle('fs-quiet');
   });
   const sc = $('#lyrics-scroll');

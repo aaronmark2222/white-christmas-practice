@@ -1,6 +1,6 @@
 # White Christmas Practice — App Plan (master document)
 
-_Last reconciled: **2026-11-28** (first build) · cache markers `app.js?v=20261128-4`, `styles.css?v=20261128-4`, `als.js?v=20261128-4`, `sw.js` (cache `wc-app-shell-v1`) · repo `main` = `gh-pages` · Supabase migrations `20261128114712_white_christmas_practice_init`, `20261128114736_white_christmas_practice_analytics`, `20261128114746_white_christmas_practice_open_access` · Edge Function `wc-audio` **v1** (verify_jwt off; deployed source = repo) · control surface **WhiteChristmasSync 1.0** (not yet installed) · based on Caroline Practice commit `904582e`._
+_Last reconciled: **2026-11-28** (first build) · cache markers `app.js?v=20261128-5`, `styles.css?v=20261128-5`, `als.js?v=20261128-5`, `sw.js` (cache `wc-app-shell-v1`) · repo `main` = `gh-pages` · Supabase migrations `20261128114712_white_christmas_practice_init`, `20261128114736_white_christmas_practice_analytics`, `20261128114746_white_christmas_practice_open_access` · Edge Function `wc-audio` **v1** (verify_jwt off; deployed source = repo) · control surface **WhiteChristmasSync 1.0** (not yet installed) · based on Caroline Practice commit `904582e`._
 
 The single source of truth for resuming work on **White Christmas Practice**. Read sections 0–4 before changing anything. Live code and databases win over this file; this file wins over memory.
 
@@ -88,8 +88,9 @@ Same tables as Caroline (`cp_` → `wc_`), plus open access:
 - Lyrics labels drop AbleSet size tags (`[tiny]`); empty `+LYRICS` tracks never appear (only tracks with lines in a song are listed).
 - **Running order (Aaron, 28 Nov):** `SHOW` in app.js = the 1 December order (17 items, with who sings). Songs are sorted in that order (prev/next, rooms' "next song" follow it); `s.title` (shown on Practice) may differ from the set's name (`marys-boy-child` → "Long Time Ago (Mary’s Boy Child)"); `s.name` stays the locator name for the exporter and upload matching. Balmatta Acapella (9) and Guitar Solo (11) have no backing track: listed, not playable.
 - **Song selector (not cards):** a native `<select>` over a glass button (number, title, who · key · BPM · length) with ‹ › buttons; the transport title opens the "Running order" list.
-- **Keys:** from every `[Key:] [X]` marker on any +LYRICS track (starting key and changes; duplicates a beat apart merged). Lyrics header: who · `Key G → A at 2:30` · BPM · meter; a marker that starts a line with more text becomes a gold key badge followed by the rest of the line; the Key chip turns gold as `Key A (from G)` after a change.
-- **Theme (28 Nov):** light "frosted glass" from the logo (snow/ice background, white glass panels, navy ink, gold accents, holly red only for errors, pine for OK); lyrics card and full screen are a dark night-sky stage so the set's colours stay as in Ableton. Logo in the header, sign-in and boot screen; icons in `icons/` + `apple-touch-icon.png` (made from `White_Christmas_Logo.png`), `manifest.webmanifest`.
+- **Keys:** from every `[Key:] [X]` marker on any +LYRICS track (starting key and changes; duplicates a beat apart merged) → selector meta, transport Key chip (turns gold as `Key A (from G)` after a change). Inside the lyrics a marker shows as TSP does: `Key:  A`.
+- **Lyrics box = no theme (Aaron, 28 Nov):** drawn exactly as TSP Work's "AbleSet look" (ported read-only from `tsp-band-app-live` app.js `lyricLineHtml` / `renderPracticeLyricsInner` and its CSS): near-black box `#0b0b0c`, small grey song-title tag, chords in boxes above the words, `Key:  E`, `\` breaks, (notes), **bold**/*italic*, `[colour]` clip prefix, `[>]`/`[<]` section placement, sections as pills in the deepened clip colour, AbleSet count dots under a section while nothing is on the track, past/next/current opacity and 1.1× growth, line colours from the set (`lyricInk` lifts very dark ones), Lyrics track 1.12× bigger. Sizes S/M/L as TSP (+XL). Full screen: the same box, neutral dark controls. Not ported: transpose, images, sheet tracks, editing, follow-Ableton.
+- **Theme (28 Nov):** light "frosted glass" from the logo (snow/ice background, white glass panels, navy ink, gold accents, holly red only for errors, pine for OK); the lyrics box and full screen have no theme (see above). Logo in the header, sign-in and boot screen; icons in `icons/` + `apple-touch-icon.png` (made from `White_Christmas_Logo.png`), `manifest.webmanifest`.
 - Everything else (offline audio, rooms with self-healing, analytics queue, usage report, manual upload, exporter UI) is Caroline's code with `cp` → `wc`.
 
 ## 7. The Ableton set (read 28 Nov 2026)
@@ -118,6 +119,8 @@ Issues seen: White Christmas has **no Intro Que clip inside its range** (3300–
 - **2026-11-28:** Built from Caroline Practice `904582e`. Shared backend with `wc_` prefix, R2 `whitechristmas/`, own control surface on ports 47730/47731. **Aaron: no sign-in at all for performers** ("just join and practice"); a shared performer login was dropped before it was created. Only Aaron signs in, for Ableton Sync.
 
 ## 12. Changelog
+
+- **2026-11-28 (evening):** Lyrics box: no theme, drawn exactly as TSP Work's AbleSet look (count dots, chords above words, Key: line, section placement).
 
 - **2026-11-28 (evening):** Running order for 1 Dec with performers; song selector instead of song cards; key markers read from all lyrics tracks and shown properly (badges, key-change chip, header line); light Christmas frosted-glass theme with the logo, icons and manifest.
 
