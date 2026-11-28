@@ -5,7 +5,7 @@
 // plays and the others follow. The admin (Aaron) has an Ableton Sync page that reads the
 // .als (songs from locators, +LYRICS tracks, SECTIONS) and uploads the exported audio to R2.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.52.0';
-import { parseAlsFile } from './als.js?v=20261128-10';
+import { parseAlsFile } from './als.js?v=20261128-11';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -72,15 +72,21 @@ const state = {
 // ------------------------------------------------------------------ auth
 async function boot() {
   wireStatic();
+  // Who's on this device lives in localStorage, with a copy in Cache Storage so it survives
+  // updates (and most clean-ups); the welcome shows only when neither has it.
+  if (!lget('wc-device-name', '') || !lget('wc-device-role', '')) await identityRestore();
   if (!lget('wc-device-name', '') || !lget('wc-device-role', '')) showWelcome();
+  else { identityBackup(); peopleLoad(); if (lget('wc-device-role', '') !== 'admin' && !me()?.id) personJoin(deviceName(), deviceRole()); }
   let data = {}, error = null;
   try { ({ data, error } = await db.auth.getSession()); } catch (e) { error = e; }
   // Performers never sign in (Aaron, 28 Nov 2026): the app opens straight into Practice.
   // Only the admin signs in (account menu › Admin sign in) to reach Ableton Sync.
   if (data?.session) await enter(data.session.user);
   else {
-    if (lget('wc-device-role', '') === 'admin' && navigator.onLine) { lset('wc-device-role', ''); if ($('#welcome').hidden) showWelcome(); }
+    // An admin device whose sign-in has ended keeps its name and carries on as a performer; it is
+    // never sent back to the welcome by itself (Aaron, 28 Nov: no sign-outs after updates).
     await enterGuest();
+    if (lget('wc-device-role', '') === 'admin' && !error && navigator.onLine) toast('Your admin sign-in has ended. Edit name › Admin to sign in again.', 6000);
   }
   db.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' && state.user && !state.user.guest) location.reload(); });
 }
@@ -99,7 +105,11 @@ function showWelcome(edit = false) {
   const w = $('#welcome');
   w.hidden = false; w.classList.toggle('edit', edit);
   $('#boot').hidden = true;
-  $('#wel-name').value = deviceName();
+  buildWelcomeCollage();
+  $('#wel-who').value = deviceName();
+  w.dataset.person = me()?.id || '';
+  $('#wel-suggest').hidden = true;
+  peopleLoad();
   w.dataset.role = lget('wc-device-role', '');
   $$('.wel-role', w).forEach((b) => b.setAttribute('aria-checked', String(b.dataset.role === w.dataset.role)));
   welAdminFields();
@@ -111,21 +121,192 @@ function showWelcome(edit = false) {
   $('#wel-msg').textContent = '';
   w.classList.remove('ready', 'leaving');
   // the logo first, then it rises and the card fades in
-  requestAnimationFrame(() => setTimeout(() => { w.classList.add('ready'); setTimeout(() => $('#wel-name').focus({ preventScroll: true }), 650); }, edit ? 0 : 1300));
+  requestAnimationFrame(() => setTimeout(() => { w.classList.add('ready'); setTimeout(() => $('#wel-who').focus({ preventScroll: true }), 650); }, edit ? 0 : 1300));
 }
+// ---- the welcome's background: a slow "roll credits" of the app, made from the real show.
+// Short excerpts from the set (a few lines and chords per song) so performers recognise their own
+// songs; every tile is animated in CSS (lyrics moving line to line, chords on the beat, meters,
+// the song selector flicking through the running order...). Columns drift upwards at different
+// speeds; each holds its tiles twice and moves by exactly one copy, so the loop never jumps.
+const WEL_SHOW = {
+  'snow-is-falling': { key: 'G', bpm: 102, sec: ['Song - Keys Only', '#1AFF2F'], lines: ['Snow is falling all around me', 'Children playing, having fun', "It's the season, love and understanding", 'Merry Christmas, everyone', 'Time for parties and celebrations'], chords: ['G-B/F#', 'Em-C', 'G-C', 'G-D'] },
+  'marys-boy-child': { key: 'C', bpm: 120, sec: ['Song', '#10A4EE'], lines: ['Long time ago in Bethlehem', 'So the Holy Bible say', "Mary's boy child, Jesus Christ", 'Was born on Christmas day', 'Then see a bright new shining star'], chords: ['C', 'F', 'C-G', 'C'] },
+  'oh-holy-night': { key: 'C', bpm: 87, sec: ['Chorus', '#1AFF2F'], lines: ['It is the night of the dear Saviour’s birth', 'Long lay the world in sin and error, pining', 'A thrill of hope, the weary world rejoices', 'For yonder breaks a new and glorious morn', 'Fall on your knees'], chords: ['C', 'G', 'C', 'C-G'] },
+  'silent-night': { key: 'F', bpm: 98, sec: ['Song', '#10A4EE'], lines: ['Silent night, holy night', 'All is calm, all is bright', 'Round yon Virgin, Mother and Child', 'Holy Infant, so tender and mild', 'Sleep in heavenly peace'], chords: ['F', 'C', 'F', 'F'] },
+  'mary-did-you-know': { key: 'Gm', bpm: 98, sec: ['Song', '#10A4EE'], lines: ['Mary, did you know', 'Did you know', 'And this child that you’ve delivered', 'Will soon deliver you?', 'Mary, did you know'], chords: ['Gm', 'F', 'Eb', 'Dsus4-D'] },
+  'white-christmas': { key: 'C', bpm: 130, sec: ['Acapella', '#D4FDE1'], lines: ['I’m dreaming of a white Christmas', 'Just like the ones I used to know', 'Where the treetops glisten', 'And children listen', 'To hear sleigh bells in the snow'], chords: ['C', 'Dm', 'G', 'C'] },
+  'phoolon-se-pyaara': { key: 'C#', bpm: 63, sec: ['Song', '#10A4EE'], lines: ['Phoolon se nyaara hai tu', 'Kitna dulaara hai tu', 'Woh goshala dhanya hai', 'Janma hai jismein tu', 'Phoolon se nyaara hai tu'], chords: ['C#-G#', 'F#', 'C#-Fm', 'F#'] },
+  'bethlehemachya-sheraanth': { key: 'B', bpm: 112, sec: ['Song', '#10A4EE'], lines: ['Bethlemachya Sheranth,', 'Gorvancha thya Gotyanth,', 'Sodvandhar Zeju jalmalo', 'Anjani Gayan kele', 'Govli evn Sorpodle'], chords: ['G#m', 'A', 'F#', 'B'] },
+  'end-of-the-beginning': { key: 'Dm', bpm: 85, sec: ['Chorus', '#1AFF2F'], lines: ['Just wishing that I could get out', 'And asked me what it was about', '“A history, a mystery in one”', 'From Matthew, Mark, Luke, and John', 'He was born of a virgin one holy night'], chords: ['Dm-C', 'Bb-D', 'Gm-E', 'A'] },
+  'helu-dootha-sainya': { key: 'E', bpm: 125, sec: ['Song', '#10A4EE'], lines: ['ಹೇಳು ದೂತ ಸೈನ್ಯವೇ', 'ನಮಗಿರುವ ಸಂದೇಶವೇನು?', 'ಹೇಳು ಸ್ವರ್ಗೀಯ ಸೈನ್ಯವೇ', 'ನಮಗಿರುವ ಸಮಾಚಾರವೇನು?', 'ಹೇಳು ದೂತ ಸೈನ್ಯವೇ'], chords: ['E', 'F#m', 'G#m', 'Amaj7'] },
+  'feliz-navidad': { key: 'A', bpm: 120, sec: ['Song', '#10A4EE'], lines: ['Feliz Navidad', 'Feliz Navidad', 'Próspero año y felicidad', 'Feliz Navidad', 'Próspero año y felicidad'], chords: ['A', 'E', 'F#m', 'D-E'] },
+  'gloria': { key: 'E', bpm: 112, sec: ['Song', '#10A4EE'], lines: ['Gloriya... naman Jesu balka rayak', 'Yeya yeya sagli vosuya', 'Bethlehemachi vaat dharuya', 'Sovsaraso Raai zalmala munon', 'Sarvank kalith koruya'], chords: ['E', 'A', 'B', 'E'] },
+};
+const WEL_TRACKS = [['Vocals', '#FF94A6'], ['Drums', '#F7F47C'], ['Bass', '#5CFFE8'], ['Others', '#87FF67'], ['Clicks', '#FF94A6'], ['Prompts', '#E2675A']];
+function welTitle(slug) { const x = SHOW.find((y) => y.slug === slug); return x?.title || titleOf(slug); }
+function titleOf(slug) { return slug.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' '); }
+function welNo(slug) { return SHOW.findIndex((y) => y.slug === slug) + 1; }
+function welWho(slug) { return SHOW.find((y) => y.slug === slug)?.who || ''; }
+function welTiles() {
+  const songs = Object.keys(WEL_SHOW);
+  const e = esc, out = [];
+  const lyrics = (slug) => {
+    const d = WEL_SHOW[slug], ly = 9 + (welNo(slug) % 5);
+    const lines = [...d.lines, d.lines[0], ...d.lines.slice(0, 3)];
+    return `<div class="wc-tile wc-dark"><div class="wc-ly-title">${e(welTitle(slug))}</div><div class="wc-ly-key">Key:&nbsp; <b>${e(d.key)}</b></div><div class="wc-sec" style="--c:${d.sec[1]}">${e(d.sec[0])}</div>
+      <div class="wc-lywin"><div class="wc-lylist" style="--ly:${ly}s">${lines.map((l, k) => `<div style="--i:${(k % 6) + 1}">${e(l)}</div>`).join('')}</div></div></div>`;
+  };
+  const chords = (slug) => {
+    const d = WEL_SHOW[slug], beat = (4 * 60 / d.bpm).toFixed(2);
+    return `<div class="wc-tile wc-dark"><div class="wc-label">Chords · ${e(welTitle(slug))}</div><div class="wc-sec" style="--c:${d.sec[1]}">${e(d.sec[0])}</div>
+      <div class="wc-chords" style="--beat:${beat}s">${d.chords.map((c, i) => `<span style="--i:${i}">${e(c)}</span>`).join('')}</div>
+      <div class="wc-dots">${Array.from({ length: 8 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div></div>`;
+  };
+  const pick = (slug) => `<div class="wc-pick"><span class="wc-num">${welNo(slug)}</span><span><b>${e(welTitle(slug))}</b><small>${e(welWho(slug))} · Key ${e(WEL_SHOW[slug].key)} · ${WEL_SHOW[slug].bpm} BPM</small></span></div>`;
+  const sel = (k) => `<div class="wc-tile wc-glass"><div class="wc-label">Song selector</div><div class="wc-sel" style="--sel:${11 + k}s">${[0, 1, 2].map((i) => pick(songs[(k * 3 + i) % songs.length]).replace('class="wc-pick"', `class="wc-pick" style="--i:${i}"`)).join('')}</div></div>`;
+  const order = (k) => {
+    const items = SHOW.slice(k, k + 6);
+    return `<div class="wc-tile wc-glass"><div class="wc-label">Running order · 1 December</div><div class="wc-order">${items.map((x, i) => `<div><span>${k + i + 1}</span>${e(x.title || titleOf(x.slug))}<small>${e(x.who.split(' & ')[0])}</small></div>`).join('')}</div></div>`;
+  };
+  const mixer = (k) => `<div class="wc-tile wc-glass"><div class="wc-label">Multitrack mixer</div><div class="wc-mix">${WEL_TRACKS.map(([n, c], i) => `<div><i style="background:${c}"></i>${n}<b style="--m:${(0.7 + ((i * 7 + k * 3) % 9) / 12).toFixed(2)}s"></b></div>`).join('')}</div></div>`;
+  const wave = (k) => {
+    const [n, c] = WEL_TRACKS[k % 4];
+    return `<div class="wc-tile wc-dark"><div class="wc-label">Multitrack · ${n}</div><div class="wc-wave" style="--c:${c};--w:${(0.8 + (k % 3) * 0.25).toFixed(2)}s">${Array.from({ length: 26 }, (_, i) => `<i style="--i:${i}"></i>`).join('')}</div></div>`;
+  };
+  const transport = (slug) => {
+    const d = WEL_SHOW[slug];
+    return `<div class="wc-tile wc-glass"><div class="wc-label">${e(welTitle(slug))}</div><div class="wc-chips"><span class="wc-keyswap"><span>Key ${e(d.key)}</span><span>Key ${e(slug === 'snow-is-falling' ? 'A (from G)' : d.key)}</span></span><span>${d.bpm} BPM</span><span>Bar <span class="wc-beats">${[0, 1, 2, 3].map((i) => `<i style="--i:${i}"></i>`).join('')}</span></span></div>
+      <div class="wc-transport"><i>⏮</i><i>⇤</i><i class="play">❚❚</i><i>■</i><i>⏭</i><span class="wc-seek"><b></b></span></div></div>`;
+  };
+  const chart = (slug) => {
+    const c = WEL_SHOW[slug].chords;
+    return `<div class="wc-tile wc-glass"><div class="wc-label">Chord chart</div><div class="wc-page"><h4>${e(welTitle(slug).toUpperCase())}</h4><em>${e(WEL_SHOW[slug].sec[0])}</em>${[0, 1, 2, 3].map((r) => `<div>| ${c.map((x, i) => c[(i + r) % c.length]).join('  | ')} |</div>`).join('')}</div></div>`;
+  };
+  const room = (k) => {
+    const who = SHOW.filter((x) => x.slug).map((x) => x.who.split(' ')[0]).filter((v, i, a) => a.indexOf(v) === i).slice(k, k + 4);
+    const cols = ['#c9973b', '#2f74c8', '#1c6b46', '#b3263a'];
+    return `<div class="wc-tile wc-glass"><div class="wc-label">Group practice</div><div class="wc-room"><code>${['4F2K', 'N7QX', 'B3HZ'][k % 3]}</code><span class="wc-av">${who.map((n, i) => `<i style="--i:${i};background:${cols[i]}">${e(n[0])}</i>`).join('')}</span></div><div class="wc-sync">● synced ±${8 + k * 3} ms · ${who.length} devices</div></div>`;
+  };
+  songs.forEach((slug, i) => {
+    out.push(lyrics(slug));
+    if (i % 2 === 0) out.push(chords(songs[(i + 3) % songs.length]));
+    if (i % 3 === 0) out.push(mixer(i), sel(i));
+    if (i % 3 === 1) out.push(transport(slug), wave(i));
+    if (i % 4 === 2) out.push(order(i % 11), chart(slug));
+    if (i % 5 === 3) out.push(room(i % 3));
+  });
+  return out;
+}
+function buildWelcomeCollage() {
+  const box = $('#wel-collage'); if (!box) return;
+  const tiles = welTiles();
+  const wide = innerWidth;
+  const n = wide < 640 ? 4 : wide < 1100 ? 6 : 8;
+  const depths = ['far', '', 'near', '', 'far', 'near', '', 'far'];
+  const speeds = { far: 12, '': 18, near: 25 };   // px per second: nearer columns move faster (parallax)
+  box.innerHTML = Array.from({ length: n }, (_, c) => `<div class="wc-col ${depths[c % depths.length]}"></div>`).join('');
+  const need = innerHeight * 1.35;
+  $$('.wc-col', box).forEach((col, c) => {
+    let html = '', k = c * 3;
+    col.innerHTML = '';
+    // fill one copy taller than the screen, then add the same copy again for a seamless loop
+    for (let guard = 0; guard < 24 && col.scrollHeight < need; guard++) { html += tiles[(k++) % tiles.length]; col.innerHTML = html; }
+    const copy = col.scrollHeight + 22;
+    col.innerHTML = html + html;
+    const depth = depths[c % depths.length];
+    const dur = copy / speeds[depth];
+    col.style.setProperty('--dur', `${dur.toFixed(1)}s`);
+    col.style.setProperty('--delay', `${(-Math.random() * dur).toFixed(1)}s`);
+  });
+}
+
 function hideWelcome() {
   const w = $('#welcome');
   w.classList.add('leaving');
-  setTimeout(() => { w.hidden = true; w.classList.remove('leaving', 'ready'); }, 450);
+  setTimeout(() => { w.hidden = true; w.classList.remove('leaving', 'ready'); $('#wel-collage').innerHTML = ''; }, 450);
 }
 const isAdmin = () => state.member?.role === 'admin';
+
+// ---- soft user base (Aaron, 28 Nov): the welcome name joins a person in wc_people (same name =
+// same person, on any device), so practice counts per person across devices. While typing, the
+// names already in use are suggested; picking one is "that's me".
+const me = () => lget('wc-person', null);
+const personId = () => (lget('wc-device-role', '') === 'admin' ? null : me()?.id || null);
+const people = { list: lget('wc-people-cache', []), loading: null };
+function peopleLoad() {
+  if (people.loading || navigator.onLine === false) return people.loading;
+  people.loading = db.from('wc_people').select('id,name,role').order('name').then(({ data, error }) => {
+    if (!error && Array.isArray(data)) { people.list = data; lset('wc-people-cache', data); }
+  }).catch(() => {}).finally(() => { setTimeout(() => { people.loading = null; }, 30000); });
+  return people.loading;
+}
+async function personJoin(name, role) {
+  if (!name || role === 'admin' || navigator.onLine === false) return null;
+  try {
+    const { data, error } = await db.rpc('wc_person_join', { p_name: name, p_role: role, p_device: ana.deviceId });
+    if (error) throw error;
+    const p = Array.isArray(data) ? data[0] : data;
+    if (!p?.id) return null;
+    lset('wc-person', { id: p.id, name: p.name, role: p.role });
+    if (p.name !== deviceName()) { lset('wc-device-name', p.name); renderAccountName(); }
+    identityBackup();
+    if (ana.session && ana.session.person_id !== p.id) { ana.session.person_id = p.id; anaHeartbeat(); }
+    if (!people.list.some((x) => x.id === p.id)) { people.list.push({ id: p.id, name: p.name, role: p.role }); lset('wc-people-cache', people.list); }
+    return p;
+  } catch (e) { console.warn('person', e); return null; }
+}
+const IDENTITY_CACHE = 'wc-identity-v1', IDENTITY_KEY = 'https://wc-offline.local/identity';
+function identityBackup() {
+  try {
+    const body = JSON.stringify({ name: deviceName(), role: lget('wc-device-role', ''), person: me(), device: ana.deviceId });
+    caches.open(IDENTITY_CACHE).then((c) => c.put(IDENTITY_KEY, new Response(body, { headers: { 'Content-Type': 'application/json' } }))).catch(() => {});
+  } catch { /* no cache storage */ }
+}
+async function identityRestore() {
+  try {
+    const hit = await (await caches.open(IDENTITY_CACHE)).match(IDENTITY_KEY);
+    const v = hit ? await hit.json() : null;
+    if (!v?.name || !v?.role) return;
+    lset('wc-device-name', v.name); lset('wc-device-role', v.role);
+    if (v.person?.id) lset('wc-person', v.person);
+    if (v.device && !lget('wc-device-id', null)) { lset('wc-device-id', v.device); ana.deviceId = v.device; }
+  } catch { /* nothing saved */ }
+}
+// suggestions under the name field
+const normName = (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim();
+function suggestRender() {
+  const input = $('#wel-who'), ul = $('#wel-suggest');
+  const q = normName(input.value);
+  const w = $('#welcome');
+  if (w.dataset.role === 'admin' || q.length < 1) { ul.hidden = true; input.setAttribute('aria-expanded', 'false'); return; }
+  const hits = people.list.filter((p) => p.role !== 'admin')
+    .map((p) => { const n = normName(p.name); const at = n.startsWith(q) ? 0 : n.split(' ').some((part) => part.startsWith(q)) ? 1 : n.includes(q) ? 2 : -1; return { p, at }; })
+    .filter((x) => x.at >= 0 && !(w.dataset.person === x.p.id && normName(x.p.name) === q))
+    .sort((a, b) => a.at - b.at || a.p.name.localeCompare(b.p.name)).slice(0, 6);
+  if (!hits.length) { ul.hidden = true; input.setAttribute('aria-expanded', 'false'); return; }
+  const mark = (name) => { const i = normName(name).indexOf(q); return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<b>${esc(name.slice(i, i + q.length))}</b>${esc(name.slice(i + q.length))}`; };
+  ul.innerHTML = hits.map(({ p }, i) => `<li role="option" id="wel-sg-${i}" data-id="${esc(p.id)}" aria-selected="false"><span>${mark(p.name)}</span><small>${p.role === 'musician' ? 'Musician' : p.role === 'singer' ? 'Singer' : ''}</small></li>`).join('');
+  ul.hidden = false; input.setAttribute('aria-expanded', 'true');
+}
+function suggestPick(id) {
+  const p = people.list.find((x) => x.id === id); if (!p) return;
+  const w = $('#welcome');
+  $('#wel-who').value = p.name; w.dataset.person = p.id;
+  if (ROLE_TRACK[p.role] && p.role !== 'admin' && p.role !== 'other') {
+    w.dataset.role = p.role;
+    $$('#welcome .wel-role').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.role === p.role)));
+    welAdminFields();
+  }
+  $('#wel-suggest').hidden = true; $('#wel-who').setAttribute('aria-expanded', 'false');
+  $('#wel-msg').textContent = '';
+}
 // The email/password fields show while Admin is chosen (and this device isn't signed in as admin yet).
 // Admin chosen: the name field greys out (the admin's name comes from the account) and the
 // button says Sign in; pressing it asks for the email and password.
 function welAdminFields(reveal = false) {
   const admin = $('#welcome').dataset.role === 'admin';
   const signing = admin && !isAdmin();
-  const nameEl = $('#wel-name');
+  const nameEl = $('#wel-who');
   nameEl.disabled = admin;
   nameEl.placeholder = admin ? 'Not needed for Admin' : 'e.g. Beulah';
   nameEl.closest('form').classList.toggle('wel-admin-mode', admin);
@@ -135,11 +316,11 @@ function welAdminFields(reveal = false) {
 }
 async function saveWelcome(e) {
   e.preventDefault();
-  let name = $('#wel-name').value.replace(/\s+/g, ' ').trim().slice(0, 40);
+  let name = $('#wel-who').value.replace(/\s+/g, ' ').trim().slice(0, 40);
   const role = $('#welcome').dataset.role;
   if (role === 'admin' && !isAdmin() && $('#wel-admin').hidden) { welAdminFields(true); $('#wel-msg').textContent = ''; return; }
   if (role === 'admin') name = isAdmin() ? state.member.name : (name || 'Admin');
-  if (role !== 'admin' && name.length < 2) { $('#wel-msg').textContent = 'Please tell us your name.'; $('#wel-name').focus(); return; }
+  if (role !== 'admin' && name.length < 2) { $('#wel-msg').textContent = 'Please tell us your name.'; $('#wel-who').focus(); return; }
   if (!ROLE_TRACK[role]) { $('#wel-msg').textContent = 'Please choose Musician, Singer or Admin.'; return; }
   if (role === 'admin' && !isAdmin()) {
     const email = $('#wel-email').value.trim(), password = $('#wel-pass').value;
@@ -154,13 +335,17 @@ async function saveWelcome(e) {
     } catch (err) { $('#wel-msg').textContent = err.message; $('#wel-go').disabled = false; return; }
     $('#wel-pass').value = '';
     lset('wc-device-name', name); lset('wc-device-role', 'admin');
+    identityBackup();
     anaEvent('signin', { username: 'email' }); anaHeartbeat('noflush'); await aqFlush();
     location.reload();   // start again as the admin
     return;
   }
   if (role !== 'admin' && isAdmin()) { lset('wc-device-name', name); lset('wc-device-role', role); await signOut(); return; }
   const roleChanged = role !== lget('wc-device-role', '');
+  if (normName(name) !== normName(me()?.name)) lset('wc-person', null);   // a different person
   lset('wc-device-name', name); lset('wc-device-role', role);
+  identityBackup();
+  personJoin(name, role);   // in the background; retried at the next open if offline
   if (roleChanged) { sset('wc-ly-track', null); if (state.song) renderLyrics(); }
   if (ana.session) { const d = deviceInfo(); ana.session.device = d.device; ana.session.info = d.info; anaHeartbeat(); }
   renderAccountName();
@@ -234,7 +419,7 @@ async function signOut() {
   anaEvent('signout'); anaPlayClose(); anaHeartbeat('noflush'); await aqFlush();
   await roomLeave();
   enginePause();
-  if (lget('wc-device-role', '') === 'admin') lset('wc-device-role', '');   // asks again who's practising
+  if (lget('wc-device-role', '') === 'admin') { lset('wc-device-role', ''); identityBackup(); }   // asks again who's practising
   await db.auth.signOut({ scope: 'local' });
   location.reload();
 }
@@ -490,7 +675,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261128-10';
+const APP_VERSION = '20261128-11';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -550,7 +735,7 @@ async function aqFlush() {
 function anaSessionStart() {
   if (!state.user) return;
   const d = deviceInfo();
-  ana.session = { id: uuid(), user_id: state.user.id, device_id: ana.deviceId, device: d.device, os: d.os, browser: d.browser, standalone: d.standalone,
+  ana.session = { id: uuid(), user_id: state.user.id, person_id: personId(), device_id: ana.deviceId, device: d.device, os: d.os, browser: d.browser, standalone: d.standalone,
     screen: d.screen, app_version: APP_VERSION, info: d.info, started_at: new Date().toISOString(), last_seen_at: new Date().toISOString(),
     active_seconds: 0, view_seconds: {}, offline: !!state.offline };
   ana.lastBeat = Date.now();
@@ -574,7 +759,7 @@ function anaHeartbeat(force) {
 }
 function anaEvent(kind, detail = {}, song = state.song?.slug || null) {
   if (!state.user) return;
-  aqPut('wc_events', { id: uuid(), session_id: ana.session?.id || null, user_id: state.user.id, device_id: ana.deviceId,
+  aqPut('wc_events', { id: uuid(), session_id: ana.session?.id || null, user_id: state.user.id, person_id: personId(), device_id: ana.deviceId,
     at: new Date().toISOString(), kind, song_slug: song, detail });
 }
 function anaMixer() {
@@ -603,7 +788,7 @@ function anaTick() {
     if (!ana.play || ana.play._key !== key || (ana.pausedAt && Date.now() - ana.pausedAt > 5 * 60e3)) {
       anaPlayClose();
       const pos = heardPosition();
-      ana.play = { _key: key, id: uuid(), session_id: ana.session.id, user_id: state.user.id, device_id: ana.deviceId, song_slug: state.song.slug,
+      ana.play = { _key: key, id: uuid(), session_id: ana.session.id, user_id: state.user.id, person_id: personId(), device_id: ana.deviceId, song_slug: state.song.slug,
         mode, room_role: role, room_code: room.code || null, started_at: new Date().toISOString(), updated_at: new Date().toISOString(),
         seconds_played: 0, start_pos: +pos.toFixed(2), end_pos: +pos.toFixed(2), max_pos: +pos.toFixed(2),
         song_seconds: +(room.following ? (room.anchor?.duration || state.song.duration_seconds) : songDuration()).toFixed(2),
@@ -1918,13 +2103,25 @@ function wireStatic() {
   $('#acct-pass').addEventListener('click', passwordDialog);
   $('#acct-device').addEventListener('click', () => showWelcome(true));
   $('#wel-form').addEventListener('submit', saveWelcome);
+  const who = $('#wel-who'), sg = $('#wel-suggest');
+  who.addEventListener('input', () => { const w = $('#welcome'); const p = people.list.find((x) => x.id === w.dataset.person); if (!p || normName(p.name) !== normName(who.value)) w.dataset.person = ''; suggestRender(); });
+  who.addEventListener('focus', () => { peopleLoad()?.then(suggestRender); suggestRender(); });
+  who.addEventListener('blur', () => setTimeout(() => { sg.hidden = true; who.setAttribute('aria-expanded', 'false'); }, 180));
+  who.addEventListener('keydown', (e) => {
+    if (sg.hidden) return;
+    const items = $$('li', sg); let i = items.findIndex((x) => x.getAttribute('aria-selected') === 'true');
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); i = (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; items.forEach((x, k) => x.setAttribute('aria-selected', String(k === i))); who.setAttribute('aria-activedescendant', items[i].id); }
+    else if (e.key === 'Enter' && i >= 0) { e.preventDefault(); suggestPick(items[i].dataset.id); }
+    else if (e.key === 'Escape') { sg.hidden = true; }
+  });
+  sg.addEventListener('pointerdown', (e) => { const li = e.target.closest('li[data-id]'); if (li) { e.preventDefault(); suggestPick(li.dataset.id); } });
   $('#wel-cancel').addEventListener('click', hideWelcome);
   $$('#welcome .wel-role').forEach((btn) => btn.addEventListener('click', () => {
     $('#welcome').dataset.role = btn.dataset.role;
     $$('#welcome .wel-role').forEach((x) => x.setAttribute('aria-checked', String(x === btn)));
     $('#wel-msg').textContent = '';
     welAdminFields();
-    if (btn.dataset.role !== 'admin' && $('#wel-name').value.trim().length < 2) setTimeout(() => $('#wel-name').focus(), 50);
+    if (btn.dataset.role !== 'admin' && $('#wel-who').value.trim().length < 2) setTimeout(() => $('#wel-who').focus(), 50);
   }));
   $('#ss-select').addEventListener('change', (e) => {
     const slug = e.target.value; if (!slug) return;
@@ -2215,12 +2412,13 @@ const minutes = (m) => (m == null ? '0' : Number(m) >= 60 ? `${Math.floor(m / 60
 async function renderUsage() {
   const box = $('#usage-card'); if (!box) return;
   await aqFlush();
-  const [daily, devices, songs, errors, recent] = await Promise.all([
+  const [daily, devices, songs, errors, recent, persons] = await Promise.all([
     db.from('wc_usage_daily').select('*').order('day', { ascending: false }).limit(21),
     db.from('wc_usage_devices').select('*').order('last_seen', { ascending: false }),
     db.from('wc_usage_songs').select('*'),
     db.from('wc_events').select('at,kind,song_slug,detail,device_id').or('kind.like.%error%,kind.eq.play_blocked').order('at', { ascending: false }).limit(25),
     db.from('wc_plays').select('started_at,song_slug,mode,room_role,seconds_played,reached_end,seeks,device_id').order('started_at', { ascending: false }).limit(15),
+    db.from('wc_usage_people').select('*').order('practice_minutes', { ascending: false }),
   ]);
   if (daily.error) { box.innerHTML = `<h2>Usage</h2><p class="badc small">${esc(daily.error.message)}</p>`; return; }
   const devName = (id) => (devices.data || []).find((d) => d.device_id === id)?.device || (id || '').slice(0, 8);
@@ -2230,6 +2428,8 @@ async function renderUsage() {
     <p class="small">Last 3 weeks: <b>${tot.s}</b> sessions · <b>${minutes(tot.a)}</b> app open · <b>${minutes(tot.p)}</b> of practice playing · ${(devices.data || []).length} device${(devices.data || []).length === 1 ? '' : 's'}</p>
     <h3>By day</h3><table class="tbl"><thead><tr><th>Day</th><th>Sessions</th><th>Devices</th><th>App open</th><th>Practice</th><th>Plays</th></tr></thead><tbody>
     ${(daily.data || []).map((d) => `<tr><td>${esc(new Date(d.day + 'T00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }))}</td><td>${d.sessions}</td><td>${d.devices}</td><td>${minutes(d.active_minutes)}</td><td>${minutes(d.practice_minutes)}</td><td>${d.plays}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing yet.</td></tr>'}</tbody></table>
+    <h3>By person</h3><table class="tbl"><thead><tr><th>Person</th><th>Devices</th><th>Sessions</th><th>App open</th><th>Practice</th><th>Songs</th><th>Last seen</th></tr></thead><tbody>
+    ${(persons.data || []).map((x) => `<tr><td><b>${esc(x.name)}</b><br><span class="muted small">${esc(x.role === 'musician' ? 'Musician' : x.role === 'singer' ? 'Singer' : x.role)}</span></td><td>${x.devices}</td><td>${x.sessions}</td><td>${minutes(x.active_minutes)}</td><td>${minutes(x.practice_minutes)}</td><td>${x.songs}</td><td class="small">${x.last_seen ? esc(when(x.last_seen)) : '—'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted small">No one yet.</td></tr>'}</tbody></table>
     <h3>By song</h3><table class="tbl"><thead><tr><th>Song</th><th>Plays</th><th>To the end</th><th>Practice</th><th>Mixdown / Multitrack / Room</th><th>Devices</th></tr></thead><tbody>
     ${(songs.data || []).map((x) => `<tr><td><b>${esc(usageSongName(x.song_slug))}</b></td><td>${x.plays}</td><td>${x.played_to_end}</td><td>${minutes(x.practice_minutes)}</td><td class="small">${minutes(x.mixdown_minutes)} / ${minutes(x.multitrack_minutes)} / ${minutes(x.room_minutes)}</td><td>${x.devices}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Nothing yet.</td></tr>'}</tbody></table>
     <h3>By device</h3><table class="tbl"><thead><tr><th>Device</th><th>Sessions</th><th>App open</th><th>Practice</th><th>Errors</th><th>Last seen</th></tr></thead><tbody>

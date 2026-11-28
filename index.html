@@ -13,7 +13,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=2">
     <link rel="manifest" href="manifest.webmanifest?v=2">
     <title>White Christmas Practice</title>
-    <link rel="stylesheet" href="styles.css?v=20261128-10">
+    <link rel="stylesheet" href="styles.css?v=20261128-11">
   </head>
   <body>
     <div id="boot" class="boot"><img src="icons/logo-360.webp?v=2" alt="" width="160" height="160"><span>Opening…</span></div>
@@ -21,23 +21,19 @@
     <!-- First open on a device (or after site data is cleared): the show logo, then a polite
          "who's practising?" card over a faded collage of the app built from the real show. -->
     <section id="welcome" class="welcome" hidden aria-modal="true" role="dialog" aria-labelledby="wel-title">
-      <div class="wel-collage" aria-hidden="true">
-        <div class="wc-tile wc-t1"><div class="wc-ly-title">SNOW IS FALLING</div><div class="wc-ly-key">Key:&nbsp; <b>G</b></div><div class="wc-sec" style="--c:#1aaa2f">Song - Keys Only</div><div class="wc-line on">Snow is falling all around me</div><div class="wc-line">Children playing, having fun</div><div class="wc-line">It's the season, love and understanding</div><div class="wc-line">Merry Christmas, everyone</div></div>
-        <div class="wc-tile wc-t2"><div class="wc-pick"><span class="wc-num">7</span><span><b>Oh Holy Night</b><small>Carl Joy · Key C · 87 BPM · 4:39</small></span></div></div>
-        <div class="wc-tile wc-t3"><div class="wc-sec" style="--c:#c0392b">Chorus</div><div class="wc-chords"><span>G-B/F#</span><span>Em-C</span><span>G-C</span><span>G-D</span></div><div class="wc-chords"><span>G-B</span><span>Em-C</span><span>G-D</span><span>G-Bm</span></div></div>
-        <div class="wc-tile wc-t4"><div class="wc-chips"><span>Key A <i>(from G)</i></span><span>102 BPM</span><span>Bar 33.1</span></div><div class="wc-transport"><i>⏮</i><i>⇤</i><i class="play">▶</i><i>■</i><i>⏭</i><span class="wc-seek"><b></b></span></div></div>
-        <div class="wc-tile wc-t5"><div class="wc-order"><div><span>1</span>Snow Is Falling <small>Sherwin Maben</small></div><div><span>2</span>Bethlehemachya Sheraanth <small>Ethan Tauro</small></div><div><span>3</span>White Christmas <small>Carl Joy</small></div><div><span>4</span>Ah Ha Enchi <small>Beulah Newton</small></div><div><span>5</span>Gloria <small>Adolf &amp; Joshal</small></div></div></div>
-        <div class="wc-tile wc-t6"><div class="wc-mix"><div><i style="background:#FF94A6"></i>Vocals<b style="--l:.62"></b></div><div><i style="background:#F7F47C"></i>Drums<b style="--l:.78"></b></div><div><i style="background:#5CFFE8"></i>Bass<b style="--l:.55"></b></div><div><i style="background:#87FF67"></i>Others<b style="--l:.48"></b></div><div><i style="background:#FF94A6"></i>Clicks<b style="--l:.7"></b></div></div></div>
-        <div class="wc-tile wc-t7"><div class="wc-ly-title">SILENT NIGHT</div><div class="wc-ly-key">Key:&nbsp; <b>F</b></div><div class="wc-line on"><span class="wc-ch">F</span>Silent night, holy night</div></div>
-        <div class="wc-tile wc-t8"><div class="wc-pick"><span class="wc-num">13</span><span><b>Feliz Navidad</b><small>Carl Joy &amp; Beulah Newton · 120 BPM · 5:00</small></span></div></div>
-      </div>
+      <div class="wel-collage" id="wel-collage" aria-hidden="true"></div>
       <div class="wel-stage">
         <img class="wel-logo" src="icons/logo-360.webp?v=2" alt="White Christmas 2K26" width="200" height="200">
-        <form class="wel-card" id="wel-form" autocomplete="on" novalidate>
+        <form class="wel-card" id="wel-form" autocomplete="off" novalidate>
           <h1 id="wel-title">Welcome to White Christmas 2K26</h1>
           <p class="wel-sub" id="wel-sub">Your practice space for the 1 December show — every song, with its lyrics, chords and audio. Before we begin, may we know who's practising on this device?</p>
-          <label class="wel-label" for="wel-name">Your name</label>
-          <input id="wel-name" name="name" autocomplete="name" autocapitalize="words" spellcheck="false" maxlength="40" placeholder="e.g. Beulah" required>
+          <label class="wel-label" for="wel-who">Your name</label>
+          <!-- not a contact/password field: Safari's AutoFill button is kept off (no "name" in id/name/autocomplete) -->
+          <div class="wel-who-wrap">
+            <input id="wel-who" name="wc-practising" type="text" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" maxlength="40" placeholder="e.g. Beulah"
+              role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="wel-suggest" data-1p-ignore data-lpignore="true" data-form-type="other" required>
+            <ul class="wel-suggest" id="wel-suggest" role="listbox" hidden></ul>
+          </div>
           <span class="wel-label" id="wel-role-label">You'll be practising as a…</span>
           <div class="wel-roles" role="radiogroup" aria-labelledby="wel-role-label">
             <button type="button" class="wel-role" data-role="musician" role="radio" aria-checked="false"><b>Musician</b><small>Chords first</small></button>
@@ -152,6 +148,6 @@
 
     <dialog id="dlg" class="dlg"></dialog>
     <div id="toast" class="toast" hidden></div>
-    <script type="module" src="app.js?v=20261128-10"></script>
+    <script type="module" src="app.js?v=20261128-11"></script>
   </body>
 </html>
