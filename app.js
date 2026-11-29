@@ -7,7 +7,7 @@
 // supabase-js 2.52.0 is kept in the site (vendor/supabase.js, loaded by index.html) rather than fetched
 // from a CDN: one less outside site that could leave a performer with a blank page.
 const { createClient } = window.supabase;
-import { parseAlsFile } from './als.js?v=20261129-05';
+import { parseAlsFile } from './als.js?v=20261129-06';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -717,7 +717,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261129-05';
+const APP_VERSION = '20261129-06';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
