@@ -142,6 +142,8 @@ Issues seen: White Christmas has **no Intro Que clip inside its range** (3300–
 
 ## 12. Changelog
 
+- **2026-11-29:** Jump-before-play fixed for iPhone Safari: a jump made before the Mixdown had loaded could stay "seeking" forever (app showed the jump point, audio played from 0:00). Now the jump is made again on the `playing` event, a seek stuck for 2.5 s is retried, and for the first 8 s of play `mixVerify` compares the player with start point + time played (paused while buffering) and moves it if it is more than 1 s off (logged as `seek_fixed`). Tapping a chord-chart page now jumps there too. Reproduced and verified with a simulated stuck-seek player.
+
 - **2026-11-29:** Key pill shows only the current key ("Key A"), no "(from G)" and no gold. Fixed places: top bar is a grid (logo | page buttons | fixed-width name button); playback bar top row is a grid of fixed cells (song with … | key | BPM | bar | modes) on both phone and desktop; empty pills keep their place; Mixdown/Multitrack buttons fixed width and the multitrack download shows as a fill inside the button instead of "Multitrack 45%"; transport buttons and times fixed width; loading/room messages float above the bar (no height change); mixer header message cut with … so Reset stays put. Tested by changing every text: nothing but the song name's own width changes.
 
 - **2026-11-29:** Song pickers swapped (Aaron): the top song box opens the detailed running-order card (`songPicker`); the playback-bar song name holds the phone's native list (`#ss-select`, invisible over `#tp-song`, now a label). Gold focus ring only for keyboard focus.

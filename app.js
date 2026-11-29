@@ -7,7 +7,7 @@
 // supabase-js 2.52.0 is kept in the site (vendor/supabase.js, loaded by index.html) rather than fetched
 // from a CDN: one less outside site that could leave a performer with a blank page.
 const { createClient } = window.supabase;
-import { parseAlsFile } from './als.js?v=20261129-03';
+import { parseAlsFile } from './als.js?v=20261129-04';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -717,7 +717,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261129-03';
+const APP_VERSION = '20261129-04';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -874,7 +874,7 @@ window.addEventListener('online', () => setTimeout(aqFlush, 2000));
 const pt = {
   mode: sget('wc-mode', 'mix'), files: {}, filesFor: null, filesAt: 0,
   audio: new Audio(), ctx: null, master: null, tracks: [], playing: false,
-  startAt: 0, offset: 0, want: null, wantTries: 0, mixer: sget('wc-mixer', {}), loadingToken: 0,
+  startAt: 0, offset: 0, want: null, wantTries: 0, wantAt: 0, verify: null, mixer: sget('wc-mixer', {}), loadingToken: 0,
 };
 pt.audio.preload = 'auto';
 pt.audio.setAttribute('playsinline', '');
@@ -951,6 +951,7 @@ function enginePosition() {
   if (engineMode() === 'mix') {
     // Paused, or a jump the player hasn't carried out yet: the app's own record (as TSP Work).
     if (pt.audio.paused || pt.want != null) return pt.want ?? pt.offset;
+    if (pt.verify && pt.verify.since == null) return pt.verify.base;
     return pt.audio.currentTime || 0;
   }
   return pt.playing ? pt.offset + (pt.ctx.currentTime - pt.startAt) : pt.offset;
@@ -990,6 +991,7 @@ async function enginePlay() {
     // Start from where the app says the playhead is, not where the player happens to be.
     if (pt.offset >= songDuration() - 0.05) pt.offset = 0;
     mixSeek(pt.offset);
+    mixVerifyFrom(pt.offset);
     try { const c = ensureCtx(); if (c.state !== 'running') c.resume(); } catch { /* latency stays 0 */ }
     try { await pt.audio.play(); } catch (e) { toast('Tap play again to start audio.'); console.warn(e); anaEvent('play_blocked', { error: String(e?.name || e) }); }
   } else {
@@ -1008,7 +1010,7 @@ function enginePause() {
   if (engineIsPlaying()) anaCount('pauses');
   if (room.following) return roomCmd('pause');
   roomCancelAuto();
-  if (engineMode() === 'mix') { pt.offset = enginePosition(); pt.audio.pause(); }
+  if (engineMode() === 'mix') { pt.offset = enginePosition(); pt.audio.pause(); pt.verify = null; }
   else if (pt.playing) { pt.offset = enginePosition(); stopSources(); pt.playing = false; }
   afterTransport();
 }
@@ -1016,7 +1018,7 @@ function enginePause() {
 // hasn't downloaded) can drop the jump without a word, so it is remembered in pt.want
 // and carried out again until the player is really there.
 function mixSeek(sec) {
-  pt.want = sec; pt.wantTries = 0;
+  pt.want = sec; pt.wantTries = 0; pt.wantAt = performance.now();
   mixApplyWant();
 }
 function mixApplyWant() {
@@ -1024,8 +1026,29 @@ function mixApplyWant() {
   if (Math.abs((pt.audio.currentTime || 0) - pt.want) < 0.3 && !pt.audio.seeking) { pt.want = null; return; }
   try { pt.audio.currentTime = pt.want; } catch { /* not ready: tried again shortly */ }
 }
+// After play starts, check where the audio REALLY is for the first seconds: iPhone Safari can
+// drop a jump made before the audio was loaded and play from 0:00 while the app shows the
+// jump point. Expected = start point + time played; if the player is off by more than a
+// second, it is moved there. Stops once it has matched a few times, or after 8 s.
+function mixVerifyFrom(t) {
+  pt.verify = t > 0.5 ? { base: t, since: pt.audio.paused ? null : performance.now(), last: 0, ok: 0, fixes: 0 } : null;
+}
+function mixVerify() {
+  const v = pt.verify;
+  if (!v || v.since == null || pt.audio.paused || engineMode() !== 'mix') return;
+  const now = performance.now(), exp = v.base + (now - v.since) / 1000;
+  if (now - v.since > 8000 || v.fixes > 6 || v.ok >= 4) { pt.verify = null; return; }
+  // Buffering or seeking: the audio isn't moving, so neither does the expected position.
+  if (pt.audio.seeking || pt.audio.readyState < 3) { v.since += now - (v.last || now); v.last = now; return; }
+  v.last = now;
+  const cur = pt.audio.currentTime || 0;
+  if (Math.abs(cur - exp) > 1) { v.fixes++; v.ok = 0; v.base = exp; v.since = now; v.last = now; pt.want = null; try { pt.audio.currentTime = exp; } catch { /* next look */ } anaEvent('seek_fixed', { from: Math.round(cur * 10) / 10, to: Math.round(exp * 10) / 10 }); }
+  else v.ok++;
+}
 function mixCheckWant() {
-  if (pt.want == null || pt.audio.seeking) return;
+  if (pt.want == null) return;
+  // Safari can sit "seeking" forever on a jump made before the audio loaded: ask again.
+  if (pt.audio.seeking) { if (performance.now() - (pt.wantAt || 0) > 2500) { pt.wantAt = performance.now(); try { pt.audio.currentTime = pt.want; } catch { /* later */ } } return; }
   if (Math.abs((pt.audio.currentTime || 0) - pt.want) < 0.3) { pt.want = null; return; }
   if (++pt.wantTries > 20) { pt.want = null; return; }   // give up after ~10 s rather than loop
   mixApplyWant();
@@ -1036,7 +1059,7 @@ function engineSeek(sec) {
   roomCancelAuto();
   sec = Math.max(0, Math.min(sec, songDuration()));
   pt.offset = sec;
-  if (engineMode() === 'mix') mixSeek(sec);
+  if (engineMode() === 'mix') { mixSeek(sec); if (!pt.audio.paused) mixVerifyFrom(sec); else pt.verify = null; }
   else if (pt.playing) { stopSources(); pt.offset = sec; pt.startAt = pt.ctx.currentTime + 0.03; for (const t of pt.tracks) startSource(t, pt.startAt, sec); }
   else pt.offset = sec;
   lyricsJumpScroll = true;
@@ -1199,7 +1222,7 @@ function engineWatch() {
   if (pt.stuck === 1) { pt.ctx.resume().catch(() => {}); return; }
   if (pt.stuck >= 3) { pt.stuck = 0; pt.offset = enginePosition(); stopSources(); pt.playing = false; afterTransport(); toast('The browser paused the audio. Press play to carry on.'); anaEvent('play_blocked', { error: 'engine_stalled' }); }
 }
-setInterval(() => { syncAudible(); engineWatch(); if (engineMode() === 'mix') mixCheckWant(); }, 500);
+setInterval(() => { syncAudible(); engineWatch(); if (engineMode() === 'mix') { mixCheckWant(); mixVerify(); } }, 500);
 
 async function selectSong(slug, opts = {}) {
   const song = state.songs.find((s) => s.slug === slug);
@@ -1209,7 +1232,7 @@ async function selectSong(slug, opts = {}) {
   if (!opts.auto) roomCancelAuto(true);
   state.song = song; lset('wc-song', slug);
   pt.loadingToken += 1;
-  stopSources(); pt.playing = false; pt.offset = 0; pt.want = null;
+  stopSources(); pt.playing = false; pt.offset = 0; pt.want = null; pt.verify = null;
   for (const t of pt.tracks) { try { t.gain?.disconnect(); t.analyser?.disconnect(); } catch { /* gone */ } }
   pt.tracks = []; pt.files = {}; pt.filesFor = null; pt.readyFor = -1; pt.loadRun = -1; pt.loadRunP = null;
   pt.audio.pause(); pt.audio.removeAttribute('src'); pt.audio.load();
@@ -1247,6 +1270,12 @@ pt.audio.addEventListener('play', () => afterTransport());
 pt.audio.addEventListener('pause', () => { if (engineMode() === 'mix' && pt.want == null && pt.audio.getAttribute('src') && !pt.audio.ended) pt.offset = pt.audio.currentTime || 0; afterTransport(); });
 pt.audio.addEventListener('loadedmetadata', () => { mixApplyWant(); renderTransport(); });
 pt.audio.addEventListener('seeked', () => mixCheckWant());
+// Playback has really started: a jump still waiting is made again now (the iPhone way to make it stick).
+pt.audio.addEventListener('playing', () => {
+  if (pt.want != null) { pt.wantAt = performance.now(); try { pt.audio.currentTime = pt.want; } catch { /* checker retries */ } }
+  if (pt.verify && pt.verify.since == null) pt.verify.since = performance.now();
+});
+pt.audio.addEventListener('timeupdate', () => mixVerify());
 pt.audio.addEventListener('canplay', () => mixApplyWant());
 
 // ------------------------------------------------------------------ transport UI
@@ -2242,7 +2271,8 @@ function wireStatic() {
   $('#ly-tracks').addEventListener('click', (e) => { const b = e.target.closest('[data-ly]'); if (!b) return; sset('wc-ly-track', b.dataset.ly); renderLyrics(); });
   $('#lyrics').addEventListener('click', (e) => {
     const l = e.target.closest('.ly-line'); const s = e.target.closest('.ly-section');
-    if (l) engineSeek(+l.dataset.t); else if (s) engineSeek(+s.dataset.t);
+    const st = e.target.closest('.ly-stage-item[data-t]');
+    if (l) engineSeek(+l.dataset.t); else if (s) engineSeek(+s.dataset.t); else if (st) engineSeek(+st.dataset.t);
     else if (document.body.classList.contains('fs')) document.body.classList.toggle('fs-quiet');
   });
   const sc = $('#lyrics-scroll');
