@@ -7,7 +7,7 @@
 // supabase-js 2.52.0 is kept in the site (vendor/supabase.js, loaded by index.html) rather than fetched
 // from a CDN: one less outside site that could leave a performer with a blank page.
 const { createClient } = window.supabase;
-import { parseAlsFile } from './als.js?v=20261129-04';
+import { parseAlsFile } from './als.js?v=20261129-05';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -717,7 +717,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261129-04';
+const APP_VERSION = '20261129-05';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -874,7 +874,7 @@ window.addEventListener('online', () => setTimeout(aqFlush, 2000));
 const pt = {
   mode: sget('wc-mode', 'mix'), files: {}, filesFor: null, filesAt: 0,
   audio: new Audio(), ctx: null, master: null, tracks: [], playing: false,
-  startAt: 0, offset: 0, want: null, wantTries: 0, wantAt: 0, verify: null, mixer: sget('wc-mixer', {}), loadingToken: 0,
+  startAt: 0, offset: 0, want: null, wantTries: 0, wantAt: 0, verify: null, primed: false, mixer: sget('wc-mixer', {}), loadingToken: 0,
 };
 pt.audio.preload = 'auto';
 pt.audio.setAttribute('playsinline', '');
@@ -990,8 +990,14 @@ async function enginePlay() {
     if (!pt.audio.src) return;
     // Start from where the app says the playhead is, not where the player happens to be.
     if (pt.offset >= songDuration() - 0.05) pt.offset = 0;
-    mixSeek(pt.offset);
-    mixVerifyFrom(pt.offset);
+    if (!pt.primed && pt.offset > 0.3) {
+      // First play of this song's Mixdown from a point past the start. iPhone Safari breaks the
+      // player (it then ignores every seek) if it is moved before it has ever played, which is
+      // exactly what happened (Aaron, 29 Nov). So: start it muted, and jump once it is really
+      // playing (the 'playing' handler), then unmute: the same as playing first and seeking.
+      pt.want = pt.offset; pt.wantTries = 0; pt.wantAt = performance.now();
+      pt.audio.muted = true; pt.verify = null;
+    } else { mixSeek(pt.offset); mixVerifyFrom(pt.offset); }
     try { const c = ensureCtx(); if (c.state !== 'running') c.resume(); } catch { /* latency stays 0 */ }
     try { await pt.audio.play(); } catch (e) { toast('Tap play again to start audio.'); console.warn(e); anaEvent('play_blocked', { error: String(e?.name || e) }); }
   } else {
@@ -1010,7 +1016,7 @@ function enginePause() {
   if (engineIsPlaying()) anaCount('pauses');
   if (room.following) return roomCmd('pause');
   roomCancelAuto();
-  if (engineMode() === 'mix') { pt.offset = enginePosition(); pt.audio.pause(); pt.verify = null; }
+  if (engineMode() === 'mix') { pt.offset = enginePosition(); pt.audio.pause(); pt.verify = null; pt.audio.muted = false; }
   else if (pt.playing) { pt.offset = enginePosition(); stopSources(); pt.playing = false; }
   afterTransport();
 }
@@ -1022,6 +1028,7 @@ function mixSeek(sec) {
   mixApplyWant();
 }
 function mixApplyWant() {
+  if (!pt.primed) return;   // never move the player before it has played once (see enginePlay)
   if (pt.want == null || !pt.audio.getAttribute('src') || pt.audio.readyState < 1) return;   // waits for loadedmetadata
   if (Math.abs((pt.audio.currentTime || 0) - pt.want) < 0.3 && !pt.audio.seeking) { pt.want = null; return; }
   try { pt.audio.currentTime = pt.want; } catch { /* not ready: tried again shortly */ }
@@ -1035,7 +1042,7 @@ function mixVerifyFrom(t) {
 }
 function mixVerify() {
   const v = pt.verify;
-  if (!v || v.since == null || pt.audio.paused || engineMode() !== 'mix') return;
+  if (!v || v.since == null || !pt.primed || pt.audio.paused || engineMode() !== 'mix') return;
   const now = performance.now(), exp = v.base + (now - v.since) / 1000;
   if (now - v.since > 8000 || v.fixes > 6 || v.ok >= 4) { pt.verify = null; return; }
   // Buffering or seeking: the audio isn't moving, so neither does the expected position.
@@ -1046,7 +1053,7 @@ function mixVerify() {
   else v.ok++;
 }
 function mixCheckWant() {
-  if (pt.want == null) return;
+  if (pt.want == null || !pt.primed) return;
   // Safari can sit "seeking" forever on a jump made before the audio loaded: ask again.
   if (pt.audio.seeking) { if (performance.now() - (pt.wantAt || 0) > 2500) { pt.wantAt = performance.now(); try { pt.audio.currentTime = pt.want; } catch { /* later */ } } return; }
   if (Math.abs((pt.audio.currentTime || 0) - pt.want) < 0.3) { pt.want = null; return; }
@@ -1128,11 +1135,11 @@ async function setMixdownSource(slug, file) {
     if (blob) {
       const old = offline.urls.get('mix'); if (old) URL.revokeObjectURL(old);
       const url = URL.createObjectURL(blob); offline.urls.set('mix', url);
-      pt.audio.src = url; return;
+      pt.primed = false; pt.audio.muted = false; pt.audio.src = url; return;
     }
   }
   if (!file.url) { $('#practice-note').textContent = 'The Mixdown is not saved on this device and there is no connection.'; return; }
-  pt.audio.src = file.url;
+  pt.primed = false; pt.audio.muted = false; pt.audio.src = file.url;
   offlineTrackBlob(slug, 'mixdown', file).catch(() => {});
 }
 
@@ -1232,7 +1239,7 @@ async function selectSong(slug, opts = {}) {
   if (!opts.auto) roomCancelAuto(true);
   state.song = song; lset('wc-song', slug);
   pt.loadingToken += 1;
-  stopSources(); pt.playing = false; pt.offset = 0; pt.want = null; pt.verify = null;
+  stopSources(); pt.playing = false; pt.offset = 0; pt.want = null; pt.verify = null; pt.primed = false; pt.audio.muted = false;
   for (const t of pt.tracks) { try { t.gain?.disconnect(); t.analyser?.disconnect(); } catch { /* gone */ } }
   pt.tracks = []; pt.files = {}; pt.filesFor = null; pt.readyFor = -1; pt.loadRun = -1; pt.loadRunP = null;
   pt.audio.pause(); pt.audio.removeAttribute('src'); pt.audio.load();
@@ -1272,7 +1279,19 @@ pt.audio.addEventListener('loadedmetadata', () => { mixApplyWant(); renderTransp
 pt.audio.addEventListener('seeked', () => mixCheckWant());
 // Playback has really started: a jump still waiting is made again now (the iPhone way to make it stick).
 pt.audio.addEventListener('playing', () => {
-  if (pt.want != null) { pt.wantAt = performance.now(); try { pt.audio.currentTime = pt.want; } catch { /* checker retries */ } }
+  const first = !pt.primed;
+  pt.primed = true;
+  if (first && pt.want != null) {
+    // The muted first start (see enginePlay): now the player is really playing, make the jump.
+    const t = pt.want;
+    pt.wantAt = performance.now();
+    try { pt.audio.currentTime = t; } catch { /* checker retries */ }
+    mixVerifyFrom(t); if (pt.verify) pt.verify.since = performance.now();
+    const un = () => { pt.audio.muted = false; };
+    pt.audio.addEventListener('seeked', un, { once: true }); setTimeout(un, 900);
+    return;
+  }
+  pt.audio.muted = false;
   if (pt.verify && pt.verify.since == null) pt.verify.since = performance.now();
 });
 pt.audio.addEventListener('timeupdate', () => mixVerify());

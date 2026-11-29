@@ -130,6 +130,8 @@ Issues seen: White Christmas has **no Intro Que clip inside its range** (3300–
 
 ## 11. Decision log
 
+- **2026-11-29:** Never move the Mixdown player before it has played once on iPhone (it breaks for the rest of the song); a first play from a later point starts muted and jumps once playing.
+
 - **2026-11-29:** Buttons never move because of text or other elements (Aaron): fixed-width cells, texts cut with …, messages overlay instead of pushing. Key pill = current key only.
 
 - **2026-11-28 (night):** Lyric line motion ignores Reduce Motion, like the welcome collage: Aaron wants the smooth TSP Work highlight on every device.
@@ -141,6 +143,8 @@ Issues seen: White Christmas has **no Intro Que clip inside its range** (3300–
 - **2026-11-28:** Built from Caroline Practice `904582e`. Shared backend with `wc_` prefix, R2 `whitechristmas/`, own control surface on ports 47730/47731. **Aaron: no sign-in at all for performers** ("just join and practice"); a shared performer login was dropped before it was created. Only Aaron signs in, for Ableton Sync.
 
 ## 12. Changelog
+
+- **2026-11-29 (afternoon):** Real cause of the jump-before-play bug (Aaron's report: only when seeking before the first play; then the playhead flicks to 0 and back, audio plays from the start, and every later seek is ignored): iPhone Safari's player breaks for good if `currentTime` is set before it has ever played. Now the Mixdown player is never moved before its first `playing` (`pt.primed`); a first play from a later point starts muted, jumps on `playing`, then unmutes. Reproduced with a fake player that breaks the same way: old code real 2.9 s / shown 62.9 s and later seeks dead; new code real = shown and later seeks work.
 
 - **2026-11-29:** Jump-before-play fixed for iPhone Safari: a jump made before the Mixdown had loaded could stay "seeking" forever (app showed the jump point, audio played from 0:00). Now the jump is made again on the `playing` event, a seek stuck for 2.5 s is retried, and for the first 8 s of play `mixVerify` compares the player with start point + time played (paused while buffering) and moves it if it is more than 1 s off (logged as `seek_fixed`). Tapping a chord-chart page now jumps there too. Reproduced and verified with a simulated stuck-seek player.
 
