@@ -13,7 +13,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=2">
     <link rel="manifest" href="manifest.webmanifest?v=2">
     <title>White Christmas Practice</title>
-    <link rel="stylesheet" href="styles.css?v=20261129-06">
+    <link rel="stylesheet" href="styles.css?v=20261130-01">
   </head>
   <body>
     <div id="boot" class="boot"><img src="icons/logo-360.webp?v=2" alt="" width="160" height="160"><span>Opening…</span></div>
@@ -112,6 +112,14 @@
           </section>
           <p class="muted small center" id="practice-note"></p>
           <section class="card" id="offline-card"></section>
+          <section class="card dl-card" id="dl-card">
+            <h2>Lyrics &amp; chords</h2>
+            <p class="muted small">Every song in the running order, every section, as a text file.</p>
+            <div class="dl-row">
+              <button type="button" class="btn" id="dl-lyrics"><svg class="ic ic-line" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg><span>Download lyrics</span></button>
+              <button type="button" class="btn" id="dl-chords"><svg class="ic ic-line" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg><span>Download chords</span></button>
+            </div>
+          </section>
         </section>
 
         <section id="view-sync" class="view" hidden></section>
@@ -148,6 +156,6 @@
     <dialog id="dlg" class="dlg"></dialog>
     <div id="toast" class="toast" hidden></div>
     <script src="vendor/supabase.js?v=2.52.0"></script>
-    <script type="module" src="app.js?v=20261129-06"></script>
+    <script type="module" src="app.js?v=20261130-01"></script>
   </body>
 </html>

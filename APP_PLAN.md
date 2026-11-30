@@ -144,6 +144,8 @@ Issues seen: White Christmas has **no Intro Que clip inside its range** (3300–
 
 ## 12. Changelog
 
+- **2026-11-30:** "Lyrics & chords" card at the bottom of Practice with Download lyrics / Download chords: one .txt each ("White Christmas 2K26 - Lyrics.txt" / "- Chords.txt"), every song in the running order (number, title, singer, key, BPM), every section as [Name], every line of the Lyrics / Chords track (`lyricsTextFile`, `lyricPlainText`: "[Key:] [C]" -> "Key: C" for key changes, markers dropped, "\" = new line, chord-only lines as "C   C   Dm"). Chord Charts (images) are not included. Buttons stack on phones.
+
 - **2026-11-29 (evening):** Wide tables really scroll on phones now: the Ableton Sync `.sync-grid` column grew to fit the widest table (grid items default to min-width:auto), so the card was wider than the screen and `overflow-x: clip` cut it off. Grid is `minmax(0,1fr)`, cards/views `min-width:0; max-width:100%`, long sentences wrap. Tables scroll inside their card only when the screen is too narrow (verified at 390 px: card 370 px, table scrolls, name column pinned; at 1280 px no scrolling).
 
 - **2026-11-29 (afternoon):** Real cause of the jump-before-play bug (Aaron's report: only when seeking before the first play; then the playhead flicks to 0 and back, audio plays from the start, and every later seek is ignored): iPhone Safari's player breaks for good if `currentTime` is set before it has ever played. Now the Mixdown player is never moved before its first `playing` (`pt.primed`); a first play from a later point starts muted, jumps on `playing`, then unmutes. Reproduced with a fake player that breaks the same way: old code real 2.9 s / shown 62.9 s and later seeks dead; new code real = shown and later seeks work.

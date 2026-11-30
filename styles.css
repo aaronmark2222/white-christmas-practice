@@ -600,3 +600,11 @@ body.fs .transport .tp-status { color: #fff; }
 .tbl-wrap { max-width: 100%; }
 .tbl-wrap > .tbl { min-width: 100%; }
 .card p, .card .muted { overflow-wrap: anywhere; }
+
+/* Download lyrics / chords: two equal buttons side by side, each a fixed half of the row. */
+.dl-card h2 { margin: 0 0 4px; }
+.dl-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.dl-row .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; white-space: nowrap; }
+.dl-row .btn { min-width: 0; padding: 0 10px; overflow: hidden; }
+.dl-row .btn span { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 480px) { .dl-row { grid-template-columns: 1fr; } }

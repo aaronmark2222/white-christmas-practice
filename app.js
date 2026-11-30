@@ -7,7 +7,7 @@
 // supabase-js 2.52.0 is kept in the site (vendor/supabase.js, loaded by index.html) rather than fetched
 // from a CDN: one less outside site that could leave a performer with a blank page.
 const { createClient } = window.supabase;
-import { parseAlsFile } from './als.js?v=20261129-06';
+import { parseAlsFile } from './als.js?v=20261130-01';
 
 const SUPABASE_URL = 'https://hzvfrvjuqvmkeqbrgmqu.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_bXd0ymwEnYNqQCq1EwH2AA_0HajJecU';
@@ -522,6 +522,66 @@ function showItems() {
 function songMeta(s) {
   return [s.song_key ? `Key ${s.song_key}` : '', s.bpm ? `${s.bpm} BPM` : '', fmt(s.duration_seconds), hasAudio(s) ? '' : 'no audio yet'].filter(Boolean).join(' · ');
 }
+// ---- Download lyrics / chords (Aaron, 30 Nov): every song in the running order, every section,
+// every line, as plain text. Lines are cleaned the way the app shows them ("[Key:] [C]" -> "Key: C";
+// colour, [full]/[scroll]/[img:]/[top]/[progress] markers dropped; "\" = new line; **bold** marks off).
+function lyricPlainText(text) {
+  let raw = lyricLineMeta(text).text;
+  raw = raw.replace(/\[\s*(?:top(?:\s*[+-]\s*\d+)?|progress)\s*\]/gi, '').replace(/\*\*|\*/g, '');
+  const out = [];
+  for (let part of raw.split('\\')) {
+    part = part.replace(/^\s*\[Key:\]\s*\[([^\]]+)\]/i, 'Key: $1').replace(/\s+/g, ' ').trim();
+    if (!part) continue;
+    // a line of chords only reads as "C   C   Dm"; words with chords keep them in [ ] where they fall
+    if (/\[/.test(part) && !part.replace(/\[[^\]]*\]/g, '').trim()) part = (part.match(/\[([^\]]*)\]/g) || []).map((c) => c.slice(1, -1).trim()).filter(Boolean).join('   ');
+    out.push(part);
+  }
+  return out;
+}
+function songTextTrack(song, kind) {
+  const tracks = (song?.lyrics?.tracks || []).filter((t) => t.lines?.length && !lyricsIsSheetTrack(t));
+  const want = kind === 'chords' ? /chord/i : /lyric/i;
+  return tracks.find((t) => t.slug === kind) || tracks.find((t) => want.test(t.slug || '') || want.test(t.label || ''));
+}
+function lyricsTextFile(kind) {
+  const name = kind === 'chords' ? 'Chords' : 'Lyrics';
+  const out = [`WHITE CHRISTMAS 2K26 — ${name.toUpperCase()}`, 'Running order · 1 December 2026', ''];
+  for (const it of showItems()) {
+    const s = it.song;
+    out.push('='.repeat(48));
+    out.push(`${it.no ? it.no + '. ' : ''}${s ? songTitle(s) : it.title}${it.who ? ' — ' + it.who : ''}`);
+    const meta = s ? [s.song_key ? `Key ${s.song_key}` : '', s.bpm ? `${s.bpm} BPM` : ''].filter(Boolean).join(' · ') : '';
+    if (meta) out.push(meta);
+    out.push('');
+    const track = s && songTextTrack(s, kind);
+    if (!track) { out.push(s ? `(no ${name.toLowerCase()} for this song)` : '(no lyrics or chords in the app)', ''); continue; }
+    const secs = [...(s.lyrics.sections || [])].sort((a, b) => a.t - b.t);
+    let si = 0, lastBlank = true;
+    for (const line of [...track.lines].sort((a, b) => a.t - b.t)) {
+      while (si < secs.length && secs[si].t <= line.t + 0.05) {
+        if (!lastBlank) out.push('');
+        out.push(`[${secs[si].name}]`); si++; lastBlank = false;
+      }
+      for (const l of lyricPlainText(line.text)) {
+        if (line.t < 0.5 && s.song_key && l === `Key: ${s.song_key}`) continue;   // already in the heading
+        out.push(l); lastBlank = false;
+      }
+    }
+    while (si < secs.length) { if (!lastBlank) out.push(''); out.push(`[${secs[si].name}]`); si++; lastBlank = false; }
+    out.push('');
+  }
+  return out.join('\r\n');
+}
+function downloadLyricsText(kind) {
+  if (!state.songs.length) { toast('The songs have not loaded yet.'); return; }
+  const name = `White Christmas 2K26 - ${kind === 'chords' ? 'Chords' : 'Lyrics'}.txt`;
+  const blob = new Blob(['﻿' + lyricsTextFile(kind)], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  anaEvent('download_text', { kind }, null);
+}
 function renderSongChips() {
   const sel = $('#ss-select'); if (!sel) return;
   const items = showItems(), cur = state.song;
@@ -717,7 +777,7 @@ function renderOfflineBanner() {
 // Rows are kept in a queue on the device first, so nothing is lost offline or when a
 // tab is closed; they are sent every 15 s and when the connection returns. Only the
 // admin can read everyone's rows (Ableton Sync › Usage).
-const APP_VERSION = '20261129-06';
+const APP_VERSION = '20261130-01';
 const AQ_KEY = 'wc-analytics-queue-v1';
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
 const ana = {
@@ -2285,6 +2345,8 @@ function wireStatic() {
     const slug = e.target.value; if (!slug) return;
     if (room.following) { roomCmd('song', { slug }); renderSongChips(); } else selectSong(slug);
   });
+  $('#dl-lyrics').addEventListener('click', () => downloadLyricsText('lyrics'));
+  $('#dl-chords').addEventListener('click', () => downloadLyricsText('chords'));
   $('#ss-prev').addEventListener('click', () => stepSong(-1));
   $('#ss-next').addEventListener('click', () => stepSong(1));
   $('#ly-tracks').addEventListener('click', (e) => { const b = e.target.closest('[data-ly]'); if (!b) return; sset('wc-ly-track', b.dataset.ly); renderLyrics(); });
